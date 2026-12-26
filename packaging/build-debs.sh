@@ -123,14 +123,17 @@ case "$3" in
             install -Dm755 "$repo/system/$program.py" "$security/usr/lib/driftlark/$program"
         done
         install -Dm644 "$repo/system/maintenance.py" "$security/usr/lib/driftlark/maintenance.py"
+        install -Dm644 "$repo/system/repository.py" "$security/usr/lib/driftlark/repository.py"
+        install -Dm644 "$repo/release/apt/driftlark.pref.example" "$security/usr/share/driftlark/driftlark.pref.example"
         install -d "$security/usr/bin"
+        ln -s ../lib/driftlark/updates "$security/usr/bin/larkrepo"
         ln -s ../lib/driftlark/updates "$security/usr/bin/driftlark-updates"
         install -d "$security/usr/lib/systemd/system"
         install -m644 "$root_files"/usr/lib/systemd/system/driftlark-* "$security/usr/lib/systemd/system/"
         for script in postinst prerm postrm; do
             install -Dm755 "$repo/packaging/security.$script" "$security/DEBIAN/$script"
         done
-        package driftlark-security all 'python3, apt, initramfs-tools, network-manager, nftables, apparmor' \
+        package driftlark-security all 'python3, apt, ca-certificates, initramfs-tools, network-manager, nftables, apparmor' \
             'Driftlark firewall and update safeguards' true
         ;;
     firmware)

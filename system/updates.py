@@ -3,6 +3,9 @@
 import argparse
 import json
 import os
+import re
+import time
+from contextlib import contextmanager
 from pathlib import Path
 import shutil
 import subprocess
@@ -49,8 +52,9 @@ def known_good_kernel():
     if not KNOWN_GOOD.is_file():
         return None
     version = KNOWN_GOOD.read_text().strip()
-    if not version or "/" in version or not all(
-            Path(f"/boot/{prefix}-{version}").is_file() for prefix in ("vmlinuz", "initrd.img")):
+    if not re.fullmatch(r"[0-9][0-9A-Za-z.+~-]*", version) or not all(
+            p.is_file() and not p.is_symlink() and p.stat().st_size
+            for p in (Path(f"/boot/vmlinuz-{version}"), Path(f"/boot/initrd.img-{version}"))):
         return None
     return version
 
@@ -70,12 +74,116 @@ def status(minimum=30):
     }
 
 
+def simulation(machine=False):
+    args = (APT, "-s", "--no-remove", "--with-new-pkgs", "upgrade")
+    if not machine:
+        return run(*args).returncode
+    result = run(*args, capture=True)
+    packages = []
+    if result.returncode == 0:
+        for line in result.stdout.splitlines():
+            if not line.startswith("Inst "):
+                continue
+            match = re.match(r"Inst ([a-z0-9.+:-]+) (?:\[([^\]]+)\] )?\(([^ )]+)", line)
+            if not match:
+                raise ValueError("unrecognized APT simulation output")
+            packages.append(dict(package=match[1], installed=match[2], candidate=match[3]))
+    print(json.dumps({"ok": result.returncode == 0, "packages": packages}))
+    return result.returncode
+
+
+@contextmanager
+def lock():
+    import fcntl
+    with open("/run/driftlark-update.lock", "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def refresh():
+    code = run(APT, "-o", "APT::Update::Error-Mode=any", "update").returncode
+    if code == 0:
+        TIMESTAMP.parent.mkdir(exist_ok=True, mode=0o755)
+        TIMESTAMP.touch()
+    return code
+
+
+def transaction(args, policy):
+    if args.command == "mark-kernel-good":
+        return run("/usr/lib/driftlark/kernel-guard", "--mark-good").returncode
+    if args.command in ("apply", "repair") and not on_adequate_power(policy["min_battery_percent"]):
+        raise ValueError("power_required")
+    if args.command == "repair":
+        return run("/usr/bin/dpkg", "--configure", "-a").returncode
+    if not args.allow_metered and not unmetered():
+        if args.command == "refresh-auto":
+            return None
+        raise ValueError("network_consent_required")
+    if args.command in ("refresh", "refresh-auto"):
+        return refresh()
+    if args.command not in ("apply", "download"):
+        raise ValueError("unknown transaction")
+    if not apt_healthy():
+        raise ValueError("repair_required")
+    if args.command == "apply":
+        if not meta_installed():
+            raise ValueError("kernel_meta_required")
+        if not known_good_kernel():
+            raise ValueError("validate_running_kernel_first")
+    if min(shutil.disk_usage(path).free for path in ("/", "/var/cache/apt")) < policy["reserve_mib"] * 1024**2:
+        raise ValueError("insufficient_space")
+    code = refresh() or simulation()
+    if code:
+        return code
+    options = ["--download-only"] if args.command == "download" else []
+    return run(APT, "--no-remove", "--with-new-pkgs", *options, "upgrade").returncode
+
+
+HISTORY = Path("/var/lib/driftlark/update-history.json")
+
+
+def history():
+    if not HISTORY.exists():
+        return []
+    entries = json.loads(HISTORY.read_text())
+    if not isinstance(entries, list):
+        raise ValueError("invalid_update_history")
+    return entries
+
+
+def recorded(args, policy):
+    import maintenance
+    entries = history()[-49:]
+    event = {"command": args.command, "started": int(time.time()), "result": "started"}
+    entries.append(event)
+    maintenance.write(HISTORY, entries)
+    try:
+        code = transaction(args, policy)
+        event.update(result="skipped" if code is None else "failed" if code else "ok", exitCode=code)
+        return code or 0
+    except (OSError, ValueError) as error:
+        event.update(result="failed", reason=str(error) if isinstance(error, ValueError) else "io_error")
+        raise
+    finally:
+        event["finished"] = int(time.time())
+        maintenance.write(HISTORY, entries)
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("status", "plan", "refresh", "refresh-auto", "apply",
-                                            "repair", "mark-kernel-good"))
+    if Path(sys.argv[0]).name == "larkrepo":
+        import repository
+        return repository.cli(sys.argv[1:], run, unmetered, lock)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("command", choices=("status", "plan", "refresh", "refresh-auto", "download",
+                                            "apply", "repair", "history", "mark-kernel-good"))
     parser.add_argument("--allow-metered", action="store_true")
+    parser.add_argument("--json", action="store_true", help="machine-readable plan")
     args = parser.parse_args()
+    if args.command == "history":
+        print(json.dumps(history(), indent=2))
+        return 0
+    if args.command == "plan":
+        return simulation(args.json)
     import maintenance
     policy = maintenance.load()
     if args.command == "refresh-auto" and not policy["auto_refresh"]:
@@ -83,36 +191,12 @@ def main():
     if args.command == "status":
         print(json.dumps(status(policy["min_battery_percent"])))
         return 0
-    if args.command == "plan":
-        return run(APT, "-s", "--no-remove", "upgrade").returncode
     if os.geteuid() != 0:
         raise ValueError("administrator_required")
-    if args.command == "mark-kernel-good":
-        return run("/usr/lib/driftlark/kernel-guard", "--mark-good").returncode
-    if args.command in ("apply", "repair") and not on_adequate_power(policy["min_battery_percent"]):
-        raise ValueError("power_required")
-    if args.command == "repair":
-        return run("/usr/bin/dpkg", "--configure", "-a").returncode
-    if not unmetered() and not args.allow_metered:
-        if args.command == "refresh-auto":
-            return 0
-        raise ValueError("network_consent_required")
-    if args.command in ("refresh", "refresh-auto"):
-        code = run(APT, "-o", "APT::Update::Error-Mode=any", "update").returncode
-        if code == 0:
-            TIMESTAMP.parent.mkdir(exist_ok=True, mode=0o755)
-            TIMESTAMP.touch()
-        return code
-    if not apt_healthy():
-        raise ValueError("repair_required")
-    if not meta_installed():
-        raise ValueError("kernel_meta_required")
-    if not known_good_kernel():
-        raise ValueError("validate_running_kernel_first")
-    if min(shutil.disk_usage(path).free for path in ("/", "/var/cache/apt")) < policy["reserve_mib"] * 1024**2:
-        raise ValueError("insufficient_space")
-    # APT owns the dpkg frontend lock throughout the upgrade and handles prompts.
-    return run(APT, "--no-remove", "upgrade").returncode
+    if args.command == "refresh-auto" and args.allow_metered:
+        raise ValueError("automatic_refresh_requires_unmetered_network")
+    with lock():
+        return recorded(args, policy)
 
 
 if __name__ == "__main__":
