@@ -6,12 +6,20 @@ case "${1:-source}" in
         [[ $# -le 1 ]]
         exec bash "$repo/ci/check.sh"
         ;;
+    offline)
+        [[ $# == 1 ]]
+        exec "${PYTHON:-python3}" -B "$repo/qa/offline.py"
+        ;;
+    installed)
+        [[ $# == 1 ]]
+        exec python3 -B "$repo/system/bootcheck.py" installed
+        ;;
     iso)
         [[ $# == 2 ]]
         exec bash "$repo/build/verify-iso.sh" "$2"
         ;;
     *)
-        echo "Usage: bash build/larktest.sh [source | iso IMAGE]" >&2
+        echo "Usage: bash build/larktest.sh [offline | source | installed | iso IMAGE]" >&2
         exit 2
         ;;
 esac

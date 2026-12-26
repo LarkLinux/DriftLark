@@ -87,6 +87,24 @@ bash build/larktest.sh iso /path/to/driftlark.iso
 
 Якщо вибір уже заплановано або розмітка відрізняється, виберіть ядро в меню GRUB вручну. [Документація grub-reboot](https://manpages.debian.org/trixie/grub2-common/grub-reboot.8.en.html) описує обмеження одноразового вибору, коли GRUB не може оновити блок середовища. Ці операції не відновлюють особисті файли й не відкочують усі пакети системи.
 
+## LarkTest і перевірка завантаження
+
+З кореня проєкту в PowerShell запустіть офлайн-перевірки однією командою.
+
+```powershell
+.\out\iso-builder\python\python.exe -B qa\offline.py
+```
+
+У Linux виконайте `bash build/larktest.sh offline`. Режим offline перевіряє системну логіку на локальних даних, шаблон GRUB та порядок дій Calamares. Він не запускає ВМ, компілятор, APT або збірку ISO. Без аргументів LarkTest, як і раніше, виконує повну перевірку source з компіляцією.
+
+Для перевірки готового носія на Debian використовуйте `bash build/larktest.sh iso ШЛЯХ`. Кожен з трьох пунктів Live має завантажувати ту саму версію ядра з відповідним initrd. Перевірка зіставляє версію в заголовку ядра, шляхи GRUB та каталог модулів в initramfs. Модулі loop, overlay і squashfs з іншої версії не зараховуються.
+
+Після встановлення виконайте на цільовому ПК `sudo python3 -B /usr/lib/driftlark/bootcheck.py installed`. З довіреної копії проєкту доступна також команда `sudo bash build/larktest.sh installed`. Перевірка лише читає файли. Вона розрахована на штатну розмітку DriftLark з ext4 для / та окремого /boot і FAT32 для /boot/efi.
+
+Перед видаленням Live-пакетів Calamares перевіряє точки монтування, fstab, запис для кореня на /dev/mapper та резервний файл EFI/BOOT/BOOTX64.EFI. Після оновлення initramfs і GRUB перевіряються заголовки ядер, модулі, профіль завантаження та записи для кожної версії. Якщо в crypttab є активне зіставлення, потрібні сценарій cryptroot і конфігурація розблокування в initramfs. Ця умова враховує штатну розмітку з одним зашифрованим коренем.
+
+Перевірку пари ядра й initrd також виконують `mark-good` та `boot-good` перед змінами. Успішна перевірка файлів не гарантує запуску прошивкою, прийняття підписів Secure Boot або розблокування LUKS. Ці сценарії перевіряйте окремо за матрицею T01–T03 і T08 з `qa/matrix.md`.
+
 ## LarkKernel
 
 Гілка 6.12 LTS сумісна за поколінням з ядром nightly6. На Debian amd64 потрібні засоби компіляції ядра і пакування `bindeb-pkg`, зокрема GCC, make, binutils, dpkg-dev, debhelper, bc, bison, flex, libssl-dev, libelf-dev, dwarves, cpio, rsync, xz-utils, curl і gpgv.
