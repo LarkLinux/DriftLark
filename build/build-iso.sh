@@ -45,9 +45,19 @@ flock 8
     dpkg-query -W -f='${binary:Package}\t${Version}\n' live-build debootstrap debian-archive-keyring \
         xorriso dpkg-dev cmake qt6-base-dev g++
 } > "$work/build-info.txt"
-bash "$repo/packaging/build-debs.sh" "$work/debs" 2>&1 | tee "$work/packages.log"
-python3 -B "$repo/build/larkbuild.py" packages "$work/debs" calamares \
-    "${previous:+$previous/calamares-source}" 2>&1 | tee "$work/calamares.log"
+# A dedicated builder may prepare the complete package set as a normal user.
+# Validate a private copy before allowing live-build to install anything.
+if [[ -n "${3:-}" ]]; then
+    prepared=$(realpath -- "$3")
+    cp -- "$prepared"/*.deb "$work/debs/"
+    (cd "$work/debs"; sha256sum -- *.deb) > "$work/input.sha256"
+    cmp "$prepared/SHA256SUMS" "$work/input.sha256"
+    python3 -B "$repo/build/vbox_kit.py" check-debs "$work/debs"
+else
+    bash "$repo/packaging/build-debs.sh" "$work/debs" 2>&1 | tee "$work/packages.log"
+    python3 -B "$repo/build/larkbuild.py" packages "$work/debs" calamares \
+        "${previous:+$previous/calamares-source}" 2>&1 | tee "$work/calamares.log"
+fi
 cd "$work"
 if [[ ${DRIFTLARK_LIVE_CACHE:-1} != 0 ]]; then
     mode=media
@@ -124,6 +134,9 @@ compose_live() {
             fi
         fi
         apply_live_product_hooks
+        # Check packaged executable paths and service dependencies in the real root.
+        systemd-analyze --root="$work/chroot" --man=no verify \
+            driftlark-firewall.service driftlark-refresh.service driftlark-refresh.timer
         if [[ "$stage" == rootfs ]]; then
             exit 0
         fi
