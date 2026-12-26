@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 export LC_ALL=C
+umask 022
 
 usage() {
     echo "Usage: $0 DEB_DIRECTORY NEW_ARCHIVE_DIRECTORY SIGNING_FINGERPRINT [CHANNEL]" >&2
@@ -72,14 +73,19 @@ apt-ftparchive \
     -o APT::FTPArchive::Release::Architectures=amd64 \
     -o APT::FTPArchive::Release::Components=main \
     release "dists/$suite" > Release.tmp
-mv Release.tmp "dists/$suite"/Release
+# The signed validity interval is independent of the package build timestamps.
+expires=$(date -Ru -d "@$((SOURCE_DATE_EPOCH + 14 * 86400))")
+{ printf 'Valid-Until: %s\n' "$expires"; cat Release.tmp; } > "dists/$suite/Release"
+rm -- Release.tmp
 gpg --batch --local-user "$signer" --clearsign --output "dists/$suite"/InRelease "dists/$suite"/Release
 gpg --batch --local-user "$signer" --armor --detach-sign --output "dists/$suite"/Release.gpg "dists/$suite"/Release
 gpg --batch --export "$signer" > driftlark-archive.gpg
 test -s driftlark-archive.gpg
-gpgv --keyring "$stage/driftlark-archive.gpg" "dists/$suite/InRelease"
-gpgv --keyring "$stage/driftlark-archive.gpg" "dists/$suite/Release.gpg" "dists/$suite/Release"
+bash "$script_dir/verify-release.sh" "dists/$suite" "$stage/driftlark-archive.gpg" "$stage/verified.tmp"
+rm -- "$stage/verified.tmp"
 sha256sum -- pool/*.deb "$index/Packages" "$index/Packages.gz" > SHA256SUMS
 python3 "$script_dir/verify_snapshot.py" "$stage" "$suite" "dists/$suite/Release"
+chmod 0755 "$stage"
+chmod 0644 pool/*.deb
 mv -T -- "$stage" "$destination"
 trap - EXIT

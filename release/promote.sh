@@ -1,32 +1,50 @@
 #!/bin/bash
 set -euo pipefail
-[[ $# == 4 ]] || {
-    echo "Usage: bash release/promote.sh PUBLIC_ROOT CHANNEL SNAPSHOT_ID TRUSTED_KEYRING" >&2
+umask 022
+export LC_ALL=C
+[[ $# == 4 || ( $# == 5 && $5 == --rollback ) ]] || {
+    echo "Usage: bash release/promote.sh PUBLIC_ROOT CHANNEL SNAPSHOT_ID TRUSTED_KEYRING [--rollback]" >&2
     exit 2
 }
 root=$(realpath -- "$1")
 channel=$2
 identifier=$3
 keyring=$(realpath -- "$4")
+scripts=$(cd -- "$(dirname -- "$0")" && pwd)
 case "$channel" in stable|testing|unstable|security) ;; *) exit 2 ;; esac
 [[ $identifier =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]]
 snapshot="$root/snapshots/$identifier"
-test -d "$snapshot"
 test -s "$keyring"
 exec 9>"$root/.promotion.lock"
 flock 9
-index="$snapshot/dists/$channel"
 mkdir -p "$root/channels"
 stage=$(mktemp -d -- "$root/channels/.promotion.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-gpgv --keyring "$keyring" --output "$stage/Release" "$index/InRelease"
-cmp "$stage/Release" "$index/Release"
-gpgv --keyring "$keyring" "$index/Release.gpg" "$index/Release"
-python3 "$(dirname -- "$0")/verify_snapshot.py" "$snapshot" "$channel" "$stage/Release"
+verify() {
+    local path=$1 output=$2 index="$1/dists/$channel"
+    [[ -d $path && ! -L $path && $(realpath -- "$index") == "$index" ]]
+    bash "$scripts/verify-release.sh" "$index" "$keyring" "$output"
+    python3 -B "$scripts/verify_snapshot.py" "$path" "$channel" "$output"
+}
+verify "$snapshot" "$stage/Release"
 target="$root/channels/$channel"
-if [[ -e "$target" && ! -L "$target" ]]; then
+options=()
+if [[ -L "$target" ]]; then
+    link=$(readlink -- "$target")
+    [[ $link =~ ^\.\./snapshots/([a-zA-Z0-9][a-zA-Z0-9_.-]*)$ ]]
+    prior="$root/snapshots/${BASH_REMATCH[1]}"
+    verify "$prior" "$stage/previous"
+    options+=(--previous "$prior/dists/$channel")
+elif [[ -e "$target" ]]; then
     echo "Channel path is not a symlink: $target" >&2
     exit 1
 fi
+if [[ $# == 5 ]]; then options+=(--rollback); fi
+python3 -B "$scripts/channel_policy.py" "$snapshot/dists/$channel" "${options[@]}"
+# Resolve against the builder's Debian indices without treating installed
+# packages as dependencies available to a clean machine.
+: > "$stage/status"
+apt-get -s --no-remove -o "Dir::State::status=$stage/status" \
+    -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache= install "$snapshot"/pool/*.deb
 ln -s -- "../snapshots/$identifier" "$stage/channel"
 mv -Tf -- "$stage/channel" "$target"
