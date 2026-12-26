@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh trusted package metadata on unmetered connections
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/driftlark/updates refresh-auto
+TimeoutStartSec=10min

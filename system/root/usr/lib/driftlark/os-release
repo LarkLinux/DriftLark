@@ -1,0 +1,11 @@
+NAME="Driftlark Linux"
+ID=driftlark
+ID_LIKE=debian
+PRETTY_NAME="Driftlark Linux 0.1.0"
+VERSION="0.1.0"
+VERSION_ID="0.1.0"
+VARIANT="Desktop"
+VARIANT_ID=desktop
+DEBIAN_CODENAME=trixie
+ANSI_COLOR="0;36"
+LOGO=driftlark

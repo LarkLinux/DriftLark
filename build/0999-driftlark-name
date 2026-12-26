@@ -1,0 +1,10 @@
+#!/bin/sh
+# Run after live-config's user-setup, before the display manager starts.
+set -eu
+user=driftlark-live
+account=$(getent passwd "$user") || exit 0
+name=$(printf '%s\n' "$account" | cut -d: -f5)
+case "${name%%,*}" in
+    ''|'Debian Live user'|Driftlark)
+        /usr/sbin/usermod -c 'Driftlark Live' "$user" ;;
+esac

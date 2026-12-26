@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+# Retain the packaged passphrase, keyboard layout and recovery prompts.
+source_theme=/usr/share/plymouth/themes/ceratopsian
+theme=/usr/share/plymouth/themes/driftlark
+if [ -f "$source_theme/ceratopsian.script" ]; then
+    install -d "$theme"
+    install -m 0644 "$source_theme"/password*.png "$theme/"
+    install -m 0644 /usr/share/pixmaps/driftlark.png "$theme/logo.png"
+    cat > "$theme/driftlark.plymouth" <<'EOF'
+[Plymouth Theme]
+Name=Driftlark
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/driftlark
+ScriptFile=/usr/share/plymouth/themes/driftlark/driftlark.script
+EOF
+    # Replace only the artwork setup in the pinned script. Keep its license.
+    awk '
+        /^fun calcfmt\(/ { skip = 1; next }
+        /^logo_sprite.SetPosition/ && skip {
+            skip = 0; found = 1
+            print "logo = Image(\"logo.png\");"
+            print "size = Math.Int(small_dimension * 0.15);"
+            print "glow_sprite = Sprite(logo.Scale(size, size));"
+            print "glow_sprite.SetPosition((Window.GetWidth()-size)/2, Window.GetHeight()*0.25, -1);"
+            next
+        }
+        !skip { gsub(/0.1484, 0.2266, 0.2773/, "0.012, 0.027, 0.078"); print }
+        END { if (!found) exit 1 }
+    ' "$source_theme/ceratopsian.script" > "$theme/driftlark.script"
+    printf '%s\n' '[Daemon]' 'Theme=driftlark' > /etc/plymouth/plymouthd.conf
+fi

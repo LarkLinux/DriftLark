@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+config=/live-build/config
+set --
+while IFS= read -r line; do
+    # cut preserves an empty cached version, unlike shell IFS splitting on tabs.
+    name=$(printf '%s\n' "$line" | cut -f1)
+    cached_version=$(printf '%s\n' "$line" | cut -f2)
+    version=$(printf '%s\n' "$line" | cut -f3)
+    file=$(printf '%s\n' "$line" | cut -f4)
+    case "$file" in
+        */*|''|.*) exit 1 ;;
+    esac
+    active=$(dpkg-query -W -f='${db:Status-Status}:${Version}' "$name" 2>/dev/null || :)
+    if [ -n "$cached_version" ] && [ "$cached_version" != "$version" ] &&
+        [ "$active" = "installed:$version" ]; then
+        continue
+    fi
+    set -- "$@" "$config/packages.chroot/$file"
+done < "$config/driftlark-refresh.tsv"
+if [ "$#" -gt 0 ]; then
+    dpkg --install -- "$@"
+fi

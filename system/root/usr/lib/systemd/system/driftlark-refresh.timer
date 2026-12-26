@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Driftlark package metadata refresh
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=30m
+OnBootSec=10min
+
+[Install]
+WantedBy=timers.target

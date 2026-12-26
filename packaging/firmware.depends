@@ -1,0 +1,10 @@
+firmware-amd-graphics
+firmware-intel-graphics
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+firmware-mediatek
+firmware-sof-signed
+firmware-misc-nonfree
+intel-microcode
+amd64-microcode

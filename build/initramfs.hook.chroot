@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+init=$(readlink -f /sbin/init)
+test -x "$init"
+"$init" --version >/dev/null
+test -x /usr/share/initramfs-tools/hooks/live
+for kernel in /boot/vmlinuz-*; do
+    test -s "$kernel"
+    release=${kernel#/boot/vmlinuz-}
+    test -d "/lib/modules/$release"
+    destination="/boot/initrd.img-$release"
+    work=$(mktemp -d /boot/.driftlark-initrd.XXXXXXXX)
+    trap 'rm -rf -- "$work"' EXIT HUP INT TERM
+    mkinitramfs -o "$work/initrd" "$release"
+    /usr/lib/driftlark/check-live-initramfs "$work/initrd" "$release"
+    chmod 0644 "$work/initrd"
+    mv -f -- "$work/initrd" "$destination"
+    rmdir "$work"
+    trap - EXIT HUP INT TERM
+done

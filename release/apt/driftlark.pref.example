@@ -1,0 +1,11 @@
+Package: driftlark-base driftlark-core driftlark-base-files driftlark-release driftlark-defaults driftlark-branding driftlark-firmware driftlark-security driftlark-desktop driftlark-projects driftlark-utils driftlark-keyring
+Pin: origin archive.example.invalid
+Pin-Priority: 500
+
+Package: driftlark-kernel linux-image-*-driftlark linux-headers-*-driftlark
+Pin: origin archive.example.invalid
+Pin-Priority: 100
+
+Package: *
+Pin: origin archive.example.invalid
+Pin-Priority: -1

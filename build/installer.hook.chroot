@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+install -m 0644 /usr/share/driftlark/issue /etc/issue
+# Apply distribution defaults only in the image, never to existing home directories.
+printf '%s\n' 'Driftlark Linux' > /etc/issue.net
+printf '%s\n' 'Driftlark Linux' 'License terms for installed packages are in /usr/share/doc/*/copyright.' > /etc/motd
+install -m 0644 /boot/grub/themes/driftlark/bird.png /etc/skel/.face
+ln -sfn .face /etc/skel/.face.icon
+printf '%s\n' '[General]' 'LogoPath=driftlark' 'Version=0.1.0' > /etc/xdg/kcm-about-distrorc
+printf '%s\n' '[Branding]' 'Homepage=' > /etc/xdg/kickoffrc
+# A stale live fstab interferes with Calamares probing. The installer writes its target fstab.
+: > /etc/fstab

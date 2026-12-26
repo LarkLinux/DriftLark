@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Driftlark Live
+Exec=/usr/lib/driftlark/live-session
+OnlyShowIn=KDE;
+NoDisplay=true

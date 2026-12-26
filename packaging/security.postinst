@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+case "$1" in
+    configure)
+        deb-systemd-helper enable driftlark-firewall.service >/dev/null
+        deb-systemd-helper enable driftlark-refresh.timer >/dev/null
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload
+            deb-systemd-invoke start driftlark-firewall.service driftlark-refresh.timer
+        fi
+        ;;
+esac

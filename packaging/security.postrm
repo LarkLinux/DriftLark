@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+if [ "$1" = purge ]; then
+    deb-systemd-helper purge driftlark-firewall.service >/dev/null
+    deb-systemd-helper purge driftlark-refresh.timer >/dev/null
+fi
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+fi

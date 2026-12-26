@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+case "$1" in
+    install|upgrade)
+        # live-build sets this temporary local diversion during bootstrap.
+        if [ "$(dpkg-divert --listpackage /etc/os-release)" = LOCAL ] &&
+            [ "$(dpkg-divert --truename /etc/os-release)" = /etc/os-release.debootstrap ]; then
+            dpkg-divert --local --remove --no-rename \
+                --divert /etc/os-release.debootstrap /etc/os-release
+        fi
+        dpkg-divert --package driftlark-base --add --rename \
+            --divert /etc/os-release.debian /etc/os-release
+        ;;
+esac
