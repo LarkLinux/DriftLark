@@ -18,7 +18,8 @@ esac
 index="dists/$suite/main/binary-amd64"
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(date +%s)}"
 [[ $SOURCE_DATE_EPOCH =~ ^[0-9]+$ ]]
-for tool in apt-ftparchive dpkg-deb gzip gpg gpgv flock; do
+script_dir=$(cd -- "$(dirname -- "$0")" && pwd)
+for tool in python3 apt-ftparchive dpkg-deb gzip gpg gpgv flock; do
     command -v "$tool" >/dev/null
 done
 exec 9>"$(dirname -- "$destination")/.driftlark-archive.lock"
@@ -79,5 +80,6 @@ test -s driftlark-archive.gpg
 gpgv --keyring "$stage/driftlark-archive.gpg" "dists/$suite/InRelease"
 gpgv --keyring "$stage/driftlark-archive.gpg" "dists/$suite/Release.gpg" "dists/$suite/Release"
 sha256sum -- pool/*.deb "$index/Packages" "$index/Packages.gz" > SHA256SUMS
+python3 "$script_dir/verify_snapshot.py" "$stage" "$suite" "dists/$suite/Release"
 mv -T -- "$stage" "$destination"
 trap - EXIT

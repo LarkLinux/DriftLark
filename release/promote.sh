@@ -22,17 +22,7 @@ trap 'rm -rf -- "$stage"' EXIT
 gpgv --keyring "$keyring" --output "$stage/Release" "$index/InRelease"
 cmp "$stage/Release" "$index/Release"
 gpgv --keyring "$keyring" "$index/Release.gpg" "$index/Release"
-(
-    cd "$snapshot"
-    sha256sum --strict -c SHA256SUMS
-    # Recheck the checksums anchored in the signed Release as well.
-    cd "$index"
-    awk '
-        /^SHA256:$/ { active=1; next }
-        /^[^ ]/ { active=0 }
-        active && NF == 3 { print $1 "  " $3 }
-    ' Release | sha256sum --strict -c -
-)
+python3 "$(dirname -- "$0")/verify_snapshot.py" "$snapshot" "$channel" "$stage/Release"
 target="$root/channels/$channel"
 if [[ -e "$target" && ! -L "$target" ]]; then
     echo "Channel path is not a symlink: $target" >&2
