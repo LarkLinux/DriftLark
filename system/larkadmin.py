@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 import maintenance as policy
+import bootcheck
 
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 UNITS = ("driftlark-firewall.service", "driftlark-refresh.timer")
@@ -169,6 +170,7 @@ def boot_good():
     command = ("/usr/bin/grub-editenv", env, "list")
     if any(s.startswith("next_entry=") and s != "next_entry=" for s in read(*command).splitlines()):
         raise ValueError("another boot selection is already pending")
+    bootcheck.verify_pair(Path("/"), version)
     execute("/usr/sbin/grub-reboot", target)
     if "next_entry=" + target not in read(*command).splitlines():
         raise ValueError("GRUB selection could not be verified")

@@ -18,7 +18,7 @@ SYSTEM = {
     'release': 'release/apt',
     'branding': ART + ' artwork/driftlark.png artwork/icon.png',
     'defaults': 'system/root/etc/kernel/preinst.d/driftlark-boot-space',
-    'security': 'system/repository.py release/apt/driftlark.pref.example system/maintenance.py system/updates.py system/kernel-guard.py system/root/usr/lib/systemd/system packaging/security.postinst packaging/security.prerm packaging/security.postrm',
+    'security': 'system/bootcheck.py system/repository.py release/apt/driftlark.pref.example system/maintenance.py system/updates.py system/kernel-guard.py system/root/usr/lib/systemd/system packaging/security.postinst packaging/security.prerm packaging/security.postrm',
     'firmware': 'packaging/firmware.depends',
     'core': 'packaging/base.depends',
     'utils': 'system/larkadmin.py system/diagnostics.py system/larkfetch.py',
@@ -33,7 +33,7 @@ ALL = {
 CALA = 'installer/build-calamares.sh installer/patch-calamares.py installer/DriftlarkDisks.h installer/ui'
 MEDIA = 'build/grub.cfg build/media-id build/media-info build/live-profile.conf'
 LIVE = 'build/build-iso.sh build/live-root-cache.sh build/refresh-live-packages.hook.chroot build/locale.hook.chroot build/branding.hook.chroot build/installer.hook.chroot'
-INIT = 'build/cache-initramfs.sh build/initramfs.hook.chroot build/check-initramfs.sh build/branding.hook.chroot artwork/driftlark.png'
+INIT = 'system/bootcheck.py build/cache-initramfs.sh build/initramfs.hook.chroot build/check-initramfs.sh build/branding.hook.chroot artwork/driftlark.png'
 KERNEL = 'build/larkkernel.sh kernel/config.fragment kernel/check-config.py kernel/patches/6.12'
 
 

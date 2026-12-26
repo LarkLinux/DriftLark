@@ -16,7 +16,7 @@ export LC_ALL=C
 dpkg-query -W -f='${Package} ${Version} ${Architecture}\n' | sed '/^driftlark-/d' | sort
 for path in /boot/vmlinuz-* /boot/config-* /etc/initramfs-tools /etc/crypttab /etc/fstab \
     /etc/modprobe.d /etc/plymouth /usr/share/initramfs-tools /usr/share/plymouth \
-    /usr/lib/firmware /usr/lib/modules /usr/lib/modprobe.d /usr/lib/driftlark/check-live-initramfs; do
+    /usr/lib/firmware /usr/lib/modules /usr/lib/modprobe.d /usr/lib/driftlark/bootcheck.py /usr/lib/driftlark/check-live-initramfs; do
     if [[ -e $path ]]; then
         find "$path" -type l -printf '%p -> %l\n' | sort
         find "$path" -type f -print0 | sort -z | xargs -0 -r sha256sum

@@ -158,8 +158,14 @@ class Maintenance(unittest.TestCase):
                 admin.boot_good()
             self.assertEqual(run.call_count, 1)
             read.side_effect = ["installed", "/dev/sda2", "part", "", "next_entry=" + target]
-            self.assertFalse(admin.boot_good()["rebooted"])
-            run.assert_called_with("/usr/sbin/grub-reboot", target)
+            with patch.object(admin.bootcheck, "verify_pair") as verified:
+                self.assertFalse(admin.boot_good()["rebooted"])
+                verified.assert_called_once_with(Path("/"), VERSION)
+            read.side_effect = ["installed", "/dev/sda2", "part", ""]
+            with patch.object(admin.bootcheck, "verify_pair", side_effect=ValueError), self.assertRaises(ValueError):
+                admin.boot_good()
+            self.assertEqual(sum(c.args[0] == "/usr/sbin/grub-reboot" for c in run.call_args_list), 1)
+            run.assert_any_call("/usr/sbin/grub-reboot", target)
 
     def test_repair_native(self):
         with patch.object(admin, "execute") as run:

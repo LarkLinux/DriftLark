@@ -122,6 +122,7 @@ case "$3" in
         for program in updates kernel-guard; do
             install -Dm755 "$repo/system/$program.py" "$security/usr/lib/driftlark/$program"
         done
+        install -Dm644 "$repo/system/bootcheck.py" "$security/usr/lib/driftlark/bootcheck.py"
         install -Dm644 "$repo/system/maintenance.py" "$security/usr/lib/driftlark/maintenance.py"
         install -Dm644 "$repo/system/repository.py" "$security/usr/lib/driftlark/repository.py"
         install -Dm644 "$repo/release/apt/driftlark.pref.example" "$security/usr/share/driftlark/driftlark.pref.example"

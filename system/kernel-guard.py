@@ -40,6 +40,8 @@ def mark_good():
         ["/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", package], text=True)
     if result != "installed":
         raise ValueError("running kernel package is not installed")
+    import bootcheck
+    bootcheck.verify_pair(Path("/"), version)
     # Keep validated versions installed until an administrator explicitly removes one.
     subprocess.run(["/usr/bin/apt-mark", "manual", package], check=True)
     STATE.parent.mkdir(exist_ok=True, mode=0o755)
@@ -60,6 +62,6 @@ def main(argv):
 if __name__ == "__main__":
     try:
         main(sys.argv[1:])
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"Driftlark: {error}", file=sys.stderr)
         sys.exit(1)
