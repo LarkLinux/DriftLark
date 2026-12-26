@@ -2,6 +2,16 @@
 set -eu
 case "$1" in
     install|upgrade)
+        # Refuse conflicting ownership before changing either diversion.
+        for file in /usr/lib/os-release /etc/os-release; do
+            owner=$(dpkg-divert --listpackage "$file")
+            case "$owner" in
+                ''|driftlark-base) ;;
+                LOCAL) test "$file" = /etc/os-release &&
+                    test "$(dpkg-divert --truename "$file")" = /etc/os-release.debootstrap || exit 1 ;;
+                *) echo "Conflicting diversion for $file by $owner" >&2; exit 1 ;;
+            esac
+        done
         # live-build sets this temporary local diversion during bootstrap.
         if [ "$(dpkg-divert --listpackage /etc/os-release)" = LOCAL ] &&
             [ "$(dpkg-divert --truename /etc/os-release)" = /etc/os-release.debootstrap ]; then
@@ -10,5 +20,7 @@ case "$1" in
         fi
         dpkg-divert --package driftlark-base --add --rename \
             --divert /etc/os-release.debian /etc/os-release
+        dpkg-divert --package driftlark-base --add --rename \
+            --divert /usr/lib/os-release.debian /usr/lib/os-release
         ;;
 esac

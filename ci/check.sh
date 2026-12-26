@@ -10,6 +10,7 @@ for file in build/build-iso.sh build/larkkernel.sh build/larktest.sh release/key
     installer/grub-install.sh installer/launch.sh qa/boot-live.sh release/archive.sh release/sign-iso.sh; do
     bash -n "$file"
 done
+bash qa/identity.sh
 python3 -B -m unittest discover -s qa -v
 cmake -S . -B out/check -DCMAKE_BUILD_TYPE=Debug
 cmake --build out/check --parallel

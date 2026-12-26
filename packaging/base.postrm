@@ -2,6 +2,10 @@
 set -eu
 case "$1" in
     remove|purge|disappear|abort-install)
+        if [ "$(dpkg-divert --listpackage /usr/lib/os-release)" = driftlark-base ]; then
+            dpkg-divert --package driftlark-base --remove --rename \
+                --divert /usr/lib/os-release.debian /usr/lib/os-release
+        fi
         if [ "$(dpkg-divert --listpackage /etc/os-release)" = driftlark-base ]; then
             dpkg-divert --package driftlark-base --remove --rename \
                 --divert /etc/os-release.debian /etc/os-release

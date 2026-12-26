@@ -10,10 +10,10 @@ case "$profile" in
 esac
 out=$(realpath -m -- "${1:-$repo/out/debs}")
 snapshot=$(cat "$repo/build/snapshot.txt")
-version="${DRIFTLARK_VERSION:-0.1.0~nightly7}"
+version="${DRIFTLARK_VERSION:-0.1.0~nightly8}"
 dpkg --validate-version "$version"
-dpkg --compare-versions "$version" ge '0.1.0~nightly7' || {
-    echo 'LarkCore requires a package version of at least 0.1.0~nightly7.' >&2
+dpkg --compare-versions "$version" ge '0.1.0~nightly8' || {
+    echo 'LarkCore requires a package version of at least 0.1.0~nightly8.' >&2
     exit 1
 }
 test "$(dpkg --print-architecture)" = amd64
@@ -62,7 +62,8 @@ fi
 # The base package retains the established dpkg diversion across upgrades.
 base="$work/driftlark-base"
 root_files="$repo/system/root"
-install -d "$base/etc"
+install -d "$base/etc" "$base/usr/lib"
+ln -s driftlark/os-release "$base/usr/lib/os-release"
 ln -s ../usr/lib/driftlark/os-release "$base/etc/os-release"
 for script in preinst postrm; do
     install -Dm755 "$repo/packaging/base.$script" "$base/DEBIAN/$script"
@@ -70,8 +71,10 @@ done
 
 install -Dm644 "$root_files/usr/lib/driftlark/os-release" \
     "$work/driftlark-base-files/usr/lib/driftlark/os-release"
-install -Dm644 "$root_files/usr/share/driftlark/issue" \
-    "$work/driftlark-base-files/usr/share/driftlark/issue"
+for file in issue issue.net motd; do
+    install -Dm644 "$root_files/usr/share/driftlark/$file" \
+        "$work/driftlark-base-files/usr/share/driftlark/$file"
+done
 package driftlark-base-files all '' 'Driftlark operating system identity' true
 
 release="$work/driftlark-release"
