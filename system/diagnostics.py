@@ -4,6 +4,8 @@ import argparse
 import json
 from pathlib import Path
 import re
+import shutil
+import sys
 import subprocess
 
 
@@ -13,7 +15,8 @@ UNIT_STATES = frozenset(("active", "inactive", "failed", "activating", "deactiva
 
 def command(*args):
     try:
-        return subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=5)
+        return subprocess.run(args, capture_output=True, text=True, errors="replace", timeout=5,
+                              env={"LC_ALL": "C", "PATH": "/usr/sbin:/usr/bin:/sbin:/bin"})
     except (OSError, subprocess.TimeoutExpired):
         return None
 
@@ -55,6 +58,94 @@ def last_install_checkpoint():
         return None
 
 
+def health():
+    audit = command("/usr/bin/dpkg", "--audit")
+    dependencies = command("/usr/bin/apt-get", "-s", "check")
+    network = command("/usr/bin/nmcli", "-t", "-f", "STATE", "general")
+    connection = network.stdout.strip() if network and network.returncode == 0 else ""
+    if connection not in ("connected", "connected (local only)", "connected (site only)",
+                          "connecting", "disconnecting", "disconnected", "asleep"):
+        connection = "unknown"
+    version = release()
+    errors, warnings = [], []
+    packages = {"audit": None if audit is None else audit.returncode == 0 and not audit.stdout.strip(),
+                "dependencies": None if dependencies is None else dependencies.returncode == 0}
+    services = {unit: state(unit) for unit in UNITS}
+    for name, ok in packages.items():
+        if ok is not True:
+            (errors if ok is False else warnings).append("packages." + name)
+    for name, value in services.items():
+        if value == "failed" or (name in ("driftlark-firewall", "NetworkManager") and value == "inactive"):
+            errors.append("service." + name)
+        elif value == "unknown":
+            warnings.append("service." + name)
+    if connection != "connected":
+        warnings.append("network." + connection)
+    live = "boot=live" in Path("/proc/cmdline").read_text().split()
+    pair = None
+    if not live:
+        try:
+            pair = all((Path("/boot") / f"{prefix}-{version}").stat().st_size > 0
+                       for prefix in ("vmlinuz", "initrd.img"))
+        except FileNotFoundError:
+            pair = False
+        except OSError:
+            warnings.append("boot.unreadable")
+        if pair is False:
+            errors.append("boot.missing_pair")
+    modules = (Path("/lib/modules") / version).is_dir()
+    if not modules:
+        errors.append("boot.modules")
+    free = {}
+    for directory in ("/", "/boot", "/var/cache/apt"):
+        try:
+            free[directory] = shutil.disk_usage(directory).free
+        except OSError:
+            free[directory] = None
+            warnings.append("space.unknown." + directory)
+    try:
+        import maintenance
+        settings = maintenance.load()
+        reserve = settings["reserve_mib"]
+    except (OSError, ValueError):
+        errors.append("config.invalid")
+        reserve = 1024
+    for directory, size in free.items():
+        minimum = 384 if directory == "/boot" else reserve
+        if size is not None and size < minimum * 1024**2:
+            warnings.append("space.low." + directory)
+    failures = firmware_failures()
+    if failures is None:
+        warnings.append("firmware.unknown")
+    elif failures:
+        warnings.append("firmware.failures")
+    return {"schemaVersion": 2, "kernelRelease": version, "live": live, "bootPair": pair,
+            "modules": modules, "services": services, "secureBoot": secure_boot(),
+            "uefi": Path("/sys/firmware/efi").is_dir(), "firmwareFailureCount": failures,
+            "network": connection, "packages": packages, "freeBytes": free,
+            "errors": errors, "warnings": warnings, "ok": not errors}
+
+
+def doctor():
+    parser = argparse.ArgumentParser(description="Inspect DriftLark without changing the system")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    report = health()
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print("Kernel", report["kernelRelease"])
+        print("Network", report["network"])
+        for path, size in report["freeBytes"].items():
+            print(path, f"{size // 1024**2} MiB free" if size is not None else "unknown")
+        for level in ("errors", "warnings"):
+            for reason in report[level]:
+                print(level.upper(), reason)
+        if not report["errors"] and not report["warnings"]:
+            print("All checks passed")
+    return 0 if report["ok"] else 1
+
+
 def main():
     argparse.ArgumentParser(description=__doc__).parse_args()
     report = {
@@ -70,4 +161,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if Path(sys.argv[0]).name == "larkdoctor":
+        sys.exit(doctor())
     main()

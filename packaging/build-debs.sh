@@ -122,6 +122,7 @@ case "$3" in
         for program in updates kernel-guard; do
             install -Dm755 "$repo/system/$program.py" "$security/usr/lib/driftlark/$program"
         done
+        install -Dm644 "$repo/system/maintenance.py" "$security/usr/lib/driftlark/maintenance.py"
         install -d "$security/usr/bin"
         ln -s ../lib/driftlark/updates "$security/usr/bin/driftlark-updates"
         install -d "$security/usr/lib/systemd/system"
@@ -149,8 +150,12 @@ case "$3" in
         install -Dm755 "$repo/system/larkfetch.py" "$utils/usr/bin/larkfetch"
         ln -s ../lib/driftlark/diagnostics "$utils/usr/bin/driftlark-diagnostics"
         ln -s driftlark-diagnostics "$utils/usr/bin/larkdoctor"
+        install -Dm755 "$repo/system/larkadmin.py" "$utils/usr/lib/driftlark/larkadmin"
+        for name in larkconfig larkinit larkrecovery; do
+            ln -s ../lib/driftlark/larkadmin "$utils/usr/bin/$name"
+        done
         ln -s driftlark-updates "$utils/usr/bin/larkupdate"
-        package driftlark-utils all "driftlark-security (= $version), driftlark-base-files (= $version), python3" \
+        package driftlark-utils all "driftlark-security (= $version), driftlark-base-files (= $version), python3, grub2-common, util-linux, systemd" \
             'Driftlark console tools' true
         ;;
     desktop)
