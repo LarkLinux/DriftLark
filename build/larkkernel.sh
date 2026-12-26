@@ -11,7 +11,7 @@ usage() {
 if [[ $# == 5 ]]; then
     exec python3 -B "$repo/build/larkbuild.py" kernel "$@"
 fi
-[[ $# == 6 && $6 == --uncached && $1 =~ ^6\.12\.[0-9]+$ && $2 =~ ^[1-9][0-9]*$ ]] || usage
+[[ $# == 7 && $6 == --uncached && $7 =~ ^[0-9a-f]{64}$ && $1 =~ ^6\.12\.[0-9]+$ && $2 =~ ^[1-9][0-9]*$ ]] || usage
 [[ $(id -u) != 0 && $(uname -s):$(uname -m) == Linux:x86_64 ]] || {
     echo 'Build on amd64 Linux as an unprivileged user.' >&2
     exit 1
@@ -59,8 +59,21 @@ base="linux-$version"
 ) 9>"$cache/$base.lock"
 # kernel.org signs the uncompressed archive.
 xz -dc "$work/$base.tar.xz" | gpgv --keyring "$keyring" "$work/$base.tar.sign" -
-tar -xJf "$work/$base.tar.xz" -C "$work"
-cd "$work/$base"
+# Only the unprivileged builder can read these objects and module keys.
+# The caller holds the kernel cache lock and fingerprints all build inputs.
+objects="$cache/objects"
+install -d -m 0700 "$objects"
+tree="$objects/$7"
+if [[ -e "$tree" ]]; then
+    [[ -d "$tree" && ! -L "$tree" && -O "$tree" && -s "$tree/config.sha256" ]]
+    (cd "$tree/$base"; sha256sum --strict -c ../config.sha256)
+    echo 'Resuming a configured LarkKernel tree'
+    cd "$tree/$base"
+else
+    mkdir "$work/source"
+    tar -xJf "$work/$base.tar.xz" -C "$work/source"
+    cd "$work/source/$base"
+fi
 # An explicit empty LOCALVERSION also suppresses a VCS suffix in packaging.
 export LOCALVERSION=
 export SOURCE_DATE_EPOCH="${SOURCE_DATE_EPOCH:-$(stat -c %Y Makefile)}"
@@ -79,22 +92,29 @@ unset KBUILD_OUTPUT KCONFIG_CONFIG
         path="$repo/kernel/patches/6.12/$file"
         install -Dm644 -- "$path" "$work/artifacts/patches/$file"
         sha256sum "$path"
-        patch --batch --forward --fuzz=0 -p1 < "$path"
+        if [[ ! -d "$tree" ]]; then patch --batch --forward --fuzz=0 -p1 < "$path"; fi
     done < "$repo/kernel/patches/6.12/series"
-    scripts/kconfig/merge_config.sh -m "$config" "$repo/kernel/config.fragment"
-    scripts/config --set-str LOCALVERSION "-$revision-driftlark"
-    make olddefconfig
+    if [[ ! -d "$tree" ]]; then
+        scripts/kconfig/merge_config.sh -m "$config" "$repo/kernel/config.fragment"
+        scripts/config --set-str LOCALVERSION "-$revision-driftlark"
+        make olddefconfig
+        python3 "$repo/kernel/check-config.py" .config "$repo/kernel/config.fragment"
+        sha256sum .config > ../config.sha256
+        mv -T "$work/source" "$tree"
+        cd "$tree/$base"
+    fi
     python3 "$repo/kernel/check-config.py" .config "$repo/kernel/config.fragment"
     release=$(make -s kernelrelease)
     [[ $release == "$version-$revision-driftlark" ]]
     cp .config "$work/artifacts/config-$release"
     make -j "${LARKKERNEL_JOBS:-$(nproc)}" bindeb-pkg
 } 2>&1 | tee "$work/artifacts/kernel-build.log"
+cd "$tree/$base"
 release=$(make -s kernelrelease)
 image="linux-image-$release"
 headers="linux-headers-$release"
 for pkg in "$image" "$headers"; do
-    file="$work/${pkg}_${KDEB_PKGVERSION}_amd64.deb"
+    file="$tree/${pkg}_${KDEB_PKGVERSION}_amd64.deb"
     [[ $(dpkg-deb -f "$file" Package) == "$pkg" ]]
     [[ $(dpkg-deb -f "$file" Version) == "$KDEB_PKGVERSION" ]]
     mv -- "$file" "$work/artifacts/"

@@ -56,7 +56,7 @@ root_files="$repo/system/root"
 case "$3" in
     projects)
         cmake -S "$repo" -B "$work/cmake" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-        cmake --build "$work/cmake" --parallel
+        cmake --build "$work/cmake" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
         ctest --test-dir "$work/cmake" --output-on-failure
 
         mkdir -p "$work/debian"
@@ -75,7 +75,7 @@ case "$3" in
         done
 
         cp -a "$root_files/etc/." "$base/etc/"
-        rm -- "$base/etc/kernel/preinst.d/driftlark-boot-space"
+        rm -- "$base/etc/kernel/preinst.d/driftlark-boot-space" "$base/etc/driftlark/firewall.nft"
         find "$base/etc" -type f -printf '/etc/%P\n' | sort > "$base/DEBIAN/conffiles"
 
         package driftlark-base all \
@@ -119,6 +119,9 @@ case "$3" in
         ;;
     security)
         security="$work/driftlark-security"
+        install -Dm644 "$root_files/etc/driftlark/firewall.nft" "$security/etc/driftlark/firewall.nft"
+        install -d "$security/DEBIAN"
+        printf '%s\n' /etc/driftlark/firewall.nft > "$security/DEBIAN/conffiles"
         for program in updates kernel-guard; do
             install -Dm755 "$repo/system/$program.py" "$security/usr/lib/driftlark/$program"
         done
@@ -134,7 +137,7 @@ case "$3" in
         for script in postinst prerm postrm; do
             install -Dm755 "$repo/packaging/security.$script" "$security/DEBIAN/$script"
         done
-        package driftlark-security all 'python3, apt, ca-certificates, initramfs-tools, network-manager, nftables, apparmor' \
+        package driftlark-security all 'python3, apt, ca-certificates, initramfs-tools, network-manager, nftables, apparmor, init-system-helpers, systemd' \
             'Driftlark firewall and update safeguards' true
         ;;
     firmware)

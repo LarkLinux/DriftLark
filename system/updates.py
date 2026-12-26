@@ -49,7 +49,7 @@ def meta_installed():
 
 
 def known_good_kernel():
-    if not KNOWN_GOOD.is_file():
+    if KNOWN_GOOD.is_symlink() or not KNOWN_GOOD.is_file():
         return None
     version = KNOWN_GOOD.read_text().strip()
     if not re.fullmatch(r"[0-9][0-9A-Za-z.+~-]*", version) or not all(
@@ -128,8 +128,11 @@ def transaction(args, policy):
     if args.command == "apply":
         if not meta_installed():
             raise ValueError("kernel_meta_required")
-        if not known_good_kernel():
+        backup = known_good_kernel()
+        if not backup:
             raise ValueError("validate_running_kernel_first")
+        import bootcheck
+        bootcheck.verify_pair(Path("/"), backup)
     if min(shutil.disk_usage(path).free for path in ("/", "/var/cache/apt")) < policy["reserve_mib"] * 1024**2:
         raise ValueError("insufficient_space")
     code = refresh() or simulation()
@@ -161,7 +164,7 @@ def recorded(args, policy):
         code = transaction(args, policy)
         event.update(result="skipped" if code is None else "failed" if code else "ok", exitCode=code)
         return code or 0
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         event.update(result="failed", reason=str(error) if isinstance(error, ValueError) else "io_error")
         raise
     finally:
@@ -202,6 +205,6 @@ def main():
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(str(error), file=sys.stderr)
         sys.exit(1)

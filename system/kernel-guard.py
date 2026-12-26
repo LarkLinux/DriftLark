@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 
 STATE = Path("/var/lib/driftlark/known-good-kernel")
 BOOT = Path("/boot")
@@ -45,9 +46,17 @@ def mark_good():
     # Keep validated versions installed until an administrator explicitly removes one.
     subprocess.run(["/usr/bin/apt-mark", "manual", package], check=True)
     STATE.parent.mkdir(exist_ok=True, mode=0o755)
-    temp = STATE.with_suffix(".new")
-    temp.write_text(version + "\n", encoding="ascii")
-    temp.replace(STATE)
+    with tempfile.NamedTemporaryFile(dir=STATE.parent, delete=False) as stream:
+        temp = Path(stream.name)
+        try:
+            stream.write((version + "\n").encode("ascii"))
+            stream.flush()
+            os.fsync(stream.fileno())
+            stream.close()
+            temp.chmod(0o644)
+            temp.replace(STATE)
+        finally:
+            temp.unlink(missing_ok=True)
 
 
 def main(argv):

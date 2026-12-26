@@ -18,7 +18,7 @@ SYSTEM = {
     'release': 'release/apt',
     'branding': ART + ' artwork/driftlark.png artwork/icon.png',
     'defaults': 'system/root/etc/kernel/preinst.d/driftlark-boot-space',
-    'security': 'system/bootcheck.py system/repository.py release/apt/driftlark.pref.example system/maintenance.py system/updates.py system/kernel-guard.py system/root/usr/lib/systemd/system packaging/security.postinst packaging/security.prerm packaging/security.postrm',
+    'security': 'system/root/etc/driftlark/firewall.nft system/bootcheck.py system/repository.py release/apt/driftlark.pref.example system/maintenance.py system/updates.py system/kernel-guard.py system/root/usr/lib/systemd/system packaging/security.postinst packaging/security.prerm packaging/security.postrm',
     'firmware': 'packaging/firmware.depends',
     'core': 'packaging/base.depends',
     'utils': 'system/larkadmin.py system/diagnostics.py system/larkfetch.py',
@@ -79,7 +79,7 @@ def fingerprints(names, tools=None):
             result[name] = key(sources(CALA), snapshot, epoch, tools.get('native'))
             continue
         recipe = recipes.split('    ' + name + ')\n', 1)[1].split('\n        ;;', 1)[0]
-        omit = (SYSTEM['defaults'],) if name == 'base' else ()
+        omit = (SYSTEM['defaults'], 'system/root/etc/driftlark/firewall.nft') if name == 'base' else ()
         result[name] = key(common, recipe, version, epoch, snapshot, sources(ALL[name], exclude=omit),
                            tools.get('deb'), tools.get('native') if name == 'projects' else None)
     return result
@@ -346,7 +346,7 @@ def kernel(args):
                         copy.rename(dest)
                 print('REUSE', dest)
                 return
-        run('bash', ROOT / 'build/larkkernel.sh', *args, '--uncached')
+        run('bash', ROOT / 'build/larkkernel.sh', *args, '--uncached', stamp)
         if stamp != signature():
             raise RuntimeError('Kernel inputs changed during build')
         atomic(record, dict(path=str(dest), sha256=digest(dest / 'SHA256SUMS')))

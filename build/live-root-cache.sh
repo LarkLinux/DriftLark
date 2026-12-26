@@ -73,6 +73,13 @@ live_root_package_manifest() (
 live_root_restore() {
     local root
     [[ -f "$cache_entry/root.tar.zst" && -s "$cache_entry/packages.tsv" ]] || return 1
+    if [[ -L "$cache_entry" || -L "$cache_entry/root.tar.zst" || -L "$cache_entry/packages.tsv" ||
+          ! -f "$cache_entry/SHA256SUMS" || -L "$cache_entry/SHA256SUMS" ]] ||
+        ! (cd "$cache_entry" && sha256sum root.tar.zst packages.tsv | cmp -s - SHA256SUMS); then
+        echo "Unverified Live cache, preserving it separately." >&2
+        mv -T -- "$cache_entry" "$cache_entry.unverified.$(date +%s).$$" || return 1
+        return 1
+    fi
     root=$(mktemp -d -- "$work/.live-root.XXXXXXXX") || return 1
     if ! zstd -dc -- "$cache_entry/root.tar.zst" |
         tar -xpf - --numeric-owner --acls --xattrs --xattrs-include='*' -C "$root"; then
@@ -132,6 +139,7 @@ live_root_save() (
     tar -C "$work/chroot" --one-file-system --numeric-owner --acls \
         --xattrs --xattrs-include='*' -cpf - . | zstd -q -T2 -3 -o "$staging/root.tar.zst" || exit 1
     install -m 0600 "$work/live-packages.tsv" "$staging/packages.tsv" || exit 1
+    (cd "$staging" && sha256sum root.tar.zst packages.tsv > SHA256SUMS) || exit 1
     if ! mv -T -- "$staging" "$cache_entry"; then
         [[ -s "$cache_entry/root.tar.zst" && -s "$cache_entry/packages.tsv" ]]
     fi

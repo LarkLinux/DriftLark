@@ -2,13 +2,25 @@
 Description=Driftlark incoming network policy
 DefaultDependencies=no
 Wants=network-pre.target
-Before=network-pre.target shutdown.target
+Before=network-pre.target NetworkManager.service shutdown.target
 After=nftables.service systemd-modules-load.service
 Conflicts=shutdown.target
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+UMask=0077
+ExecStartPre=/usr/sbin/nft --check -f /etc/driftlark/firewall.nft
 ExecStart=/usr/sbin/nft -f /etc/driftlark/firewall.nft
 ExecReload=/usr/sbin/nft -f /etc/driftlark/firewall.nft
 ExecStop=-/usr/sbin/nft delete table inet driftlark

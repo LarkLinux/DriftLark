@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "system"), str(ROOT / "release")]
+import bootcheck
 import updates
 import repository as repo
 import channel_policy as gate
@@ -116,6 +117,7 @@ class Client(unittest.TestCase):
         self.assertIsNone(packages[1]["installed"])
 
     def ready(self):
+        self.enterContext(patch.object(bootcheck, "verify_pair"))
         for name in ("unmetered", "apt_healthy", "known_good_kernel", "meta_installed", "on_adequate_power"):
             self.enterContext(patch.object(updates, name, return_value=True))
         self.enterContext(patch.object(updates.shutil, "disk_usage", return_value=SimpleNamespace(free=2**32)))
@@ -142,6 +144,14 @@ class Client(unittest.TestCase):
         with patch.object(updates, "known_good_kernel", return_value=None), self.assertRaises(ValueError):
             updates.recorded(self.args, POLICY)
         self.assertEqual(updates.history()[-1]["reason"], "validate_running_kernel_first")
+
+    def test_broken_fallback_blocks_apt(self):
+        self.ready()
+        with patch.object(bootcheck, "verify_pair", side_effect=ValueError("missing init")), \
+             patch.object(updates, "run") as apt, self.assertRaises(ValueError):
+            updates.recorded(self.args, POLICY)
+        apt.assert_not_called()
+        self.assertEqual(updates.history()[-1]["result"], "failed")
 
     def test_auto_skip(self):
         self.args.command = "refresh-auto"
