@@ -8,7 +8,10 @@ usage() {
     exit 2
 }
 
-[[ $# == 5 && $1 =~ ^6\.12\.[0-9]+$ && $2 =~ ^[1-9][0-9]*$ ]] || usage
+if [[ $# == 5 ]]; then
+    exec python3 -B "$repo/build/larkbuild.py" kernel "$@"
+fi
+[[ $# == 6 && $6 == --uncached && $1 =~ ^6\.12\.[0-9]+$ && $2 =~ ^[1-9][0-9]*$ ]] || usage
 [[ $(id -u) != 0 && $(uname -s):$(uname -m) == Linux:x86_64 ]] || {
     echo 'Build on amd64 Linux as an unprivileged user.' >&2
     exit 1

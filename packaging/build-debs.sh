@@ -11,6 +11,10 @@ esac
 out=$(realpath -m -- "${1:-$repo/out/debs}")
 snapshot=$(cat "$repo/build/snapshot.txt")
 version="${DRIFTLARK_VERSION:-0.1.0~nightly8}"
+if [[ $# -lt 3 ]]; then
+    export DRIFTLARK_VERSION="$version"
+    exec python3 -B "$repo/build/larkbuild.py" packages "$out" "$profile"
+fi
 dpkg --validate-version "$version"
 dpkg --compare-versions "$version" ge '0.1.0~nightly8' || {
     echo 'LarkCore requires a package version of at least 0.1.0~nightly8.' >&2
@@ -48,130 +52,145 @@ deps() {
     sed '/^$/d' "$repo/packaging/$1.depends" | paste -sd, -
 }
 
-if [[ "$profile" == all ]]; then
-    cmake -S "$repo" -B "$work/cmake" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
-    cmake --build "$work/cmake" --parallel
-    ctest --test-dir "$work/cmake" --output-on-failure
-
-    mkdir -p "$work/debian"
-    printf 'Source: driftlark\n\nPackage: driftlark-projects\nArchitecture: amd64\n' > "$work/debian/control"
-    DESTDIR="$work/driftlark-projects" cmake --install "$work/cmake"
-    (cd "$work" && package driftlark-projects amd64 '' 'Local project profiles and application launcher')
-fi
-
-# The base package retains the established dpkg diversion across upgrades.
-base="$work/driftlark-base"
 root_files="$repo/system/root"
-install -d "$base/etc" "$base/usr/lib"
-ln -s driftlark/os-release "$base/usr/lib/os-release"
-ln -s ../usr/lib/driftlark/os-release "$base/etc/os-release"
-for script in preinst postrm; do
-    install -Dm755 "$repo/packaging/base.$script" "$base/DEBIAN/$script"
-done
+case "$3" in
+    projects)
+        cmake -S "$repo" -B "$work/cmake" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+        cmake --build "$work/cmake" --parallel
+        ctest --test-dir "$work/cmake" --output-on-failure
 
-install -Dm644 "$root_files/usr/lib/driftlark/os-release" \
-    "$work/driftlark-base-files/usr/lib/driftlark/os-release"
-for file in issue issue.net motd; do
-    install -Dm644 "$root_files/usr/share/driftlark/$file" \
-        "$work/driftlark-base-files/usr/share/driftlark/$file"
-done
-package driftlark-base-files all '' 'Driftlark operating system identity' true
+        mkdir -p "$work/debian"
+        printf 'Source: driftlark\n\nPackage: driftlark-projects\nArchitecture: amd64\n' > "$work/debian/control"
+        DESTDIR="$work/driftlark-projects" cmake --install "$work/cmake"
+        (cd "$work" && package driftlark-projects amd64 '' 'Local project profiles and application launcher')
+        ;;
+    base)
+        # The base package retains the established dpkg diversion across upgrades.
+        base="$work/driftlark-base"
+        install -d "$base/etc" "$base/usr/lib"
+        ln -s driftlark/os-release "$base/usr/lib/os-release"
+        ln -s ../usr/lib/driftlark/os-release "$base/etc/os-release"
+        for script in preinst postrm; do
+            install -Dm755 "$repo/packaging/base.$script" "$base/DEBIAN/$script"
+        done
 
-release="$work/driftlark-release"
-install -d "$release/usr/share/driftlark"
-printf 'package_version=%s\ndebian_suite=trixie\ndebian_snapshot=%s\n' "$version" "$snapshot" \
-    > "$release/usr/share/driftlark/release-info"
-install -Dm644 "$repo/release/apt/driftlark.sources.example" \
-    "$release/usr/share/doc/driftlark-release/driftlark.sources.example"
-install -Dm644 "$repo/release/apt/driftlark.pref.example" \
-    "$release/usr/share/doc/driftlark-release/driftlark.pref.example"
-package driftlark-release all "driftlark-base-files (= $version)" 'Driftlark release and archive configuration'
+        cp -a "$root_files/etc/." "$base/etc/"
+        rm -- "$base/etc/kernel/preinst.d/driftlark-boot-space"
+        find "$base/etc" -type f -printf '/etc/%P\n' | sort > "$base/DEBIAN/conffiles"
 
-branding="$work/driftlark-branding"
-install -Dm644 "$repo/artwork/driftlark.png" "$branding/usr/share/pixmaps/driftlark.png"
-install -Dm644 "$repo/artwork/icon.png" "$branding/usr/share/icons/hicolor/64x64/apps/driftlark.png"
-sh "$repo/artwork/install-grub.sh" "$branding"
-package driftlark-branding all '' 'Driftlark boot and distribution artwork' true
-
-# Keep existing administrator configurations in base during the transition.
-# Defaults owns the pre-install hook, which works with both kernel packages.
-defaults="$work/driftlark-defaults"
-install -Dm755 "$root_files/etc/kernel/preinst.d/driftlark-boot-space" \
-    "$defaults/etc/kernel/preinst.d/driftlark-boot-space"
-package driftlark-defaults all "driftlark-security (= $version)" 'Driftlark kernel installation policy' true
-cp -a "$root_files/etc/." "$base/etc/"
-rm -- "$base/etc/kernel/preinst.d/driftlark-boot-space"
-find "$base/etc" -type f -printf '/etc/%P\n' | sort > "$base/DEBIAN/conffiles"
-
-security="$work/driftlark-security"
-for program in updates kernel-guard; do
-    install -Dm755 "$repo/system/$program.py" "$security/usr/lib/driftlark/$program"
-done
-install -d "$security/usr/bin"
-ln -s ../lib/driftlark/updates "$security/usr/bin/driftlark-updates"
-install -d "$security/usr/lib/systemd/system"
-install -m644 "$root_files"/usr/lib/systemd/system/driftlark-* "$security/usr/lib/systemd/system/"
-for script in postinst prerm postrm; do
-    install -Dm755 "$repo/packaging/security.$script" "$security/DEBIAN/$script"
-done
-package driftlark-security all 'python3, apt, initramfs-tools, network-manager, nftables, apparmor' \
-    'Driftlark firewall and update safeguards' true
-
-firmware="$work/driftlark-firmware"
-install -d "$firmware"
-package driftlark-firmware all "$(deps firmware)" 'Firmware and microcode for supported amd64 hardware'
-core="$work/driftlark-core"
-install -d "$core"
-package driftlark-core all "$(deps base), driftlark-firmware (= $version), driftlark-security (= $version)" \
-    'Driftlark amd64 system platform'
-
-utils="$work/driftlark-utils"
-install -Dm755 "$repo/system/diagnostics.py" "$utils/usr/lib/driftlark/diagnostics"
-install -Dm755 "$repo/system/larkfetch.py" "$utils/usr/bin/larkfetch"
-ln -s ../lib/driftlark/diagnostics "$utils/usr/bin/driftlark-diagnostics"
-ln -s driftlark-diagnostics "$utils/usr/bin/larkdoctor"
-ln -s driftlark-updates "$utils/usr/bin/larkupdate"
-package driftlark-utils all "driftlark-security (= $version), driftlark-base-files (= $version), python3" \
-    'Driftlark console tools' true
-
-package driftlark-base all \
-    "driftlark-core (= $version), driftlark-release (= $version), driftlark-defaults (= $version), driftlark-branding (= $version), driftlark-utils (= $version)" \
-    'Driftlark system entry point and legacy configuration owner'
-if [[ "$profile" == system ]]; then
-    exit 0
-fi
-cp -a "$repo/desktop/defaults/." "$work/driftlark-desktop/"
-install -Dm644 "$repo/desktop/defaults/usr/share/driftlark/glass/wing.png" "$work/driftlark-desktop/usr/share/wallpapers/Driftlark/contents/images/1672x941.png"
-install -Dm755 "$repo/apps/welcome/welcome.py" "$work/driftlark-desktop/usr/bin/driftlark-welcome"
-package driftlark-desktop all "$(deps desktop)" 'Driftlark Wayland integration and desktop applications'
-
-install -Dm755 "$repo/installer/disks.py" "$work/driftlark-live/usr/bin/driftlark-installer-disks"
-install -Dm755 "$repo/build/0999-driftlark-name" "$work/driftlark-live/usr/lib/live/config/0999-driftlark-name"
-install -Dm755 "$repo/build/live-session.sh" "$work/driftlark-live/usr/lib/driftlark/live-session"
-install -Dm755 "$repo/build/check-initramfs.sh" "$work/driftlark-live/usr/lib/driftlark/check-live-initramfs"
-install -Dm644 "$repo/build/live-session.desktop" "$work/driftlark-live/etc/xdg/autostart/driftlark-live.desktop"
-install -Dm644 "$repo/build/live-automount.conf" "$work/driftlark-live/etc/xdg/kded_device_automounterrc"
-package driftlark-live all 'driftlark-desktop, live-boot, live-boot-initramfs-tools, live-config, live-config-systemd' 'Driftlark live boot integration'
-
-installer="$work/driftlark-installer"
-configuration="$installer/usr/share/driftlark-installer/calamares"
-install -Dm644 "$repo/installer/settings.conf" "$configuration/settings.conf"
-branding="$installer/usr/share/calamares/branding/driftlark"
-install -Dm644 "$repo/installer/branding.desc" "$branding/branding.desc"
-ln -s /usr/share/pixmaps/driftlark.png "$branding/driftlark.png"
-for module in "$repo"/installer/modules/*.conf; do
-    install -Dm644 "$module" "$configuration/modules/$(basename "$module")"
-done
-for job in driftlarkguard driftlarklayout driftlarktrace; do
-    for file in module.desc main.py; do
-        install -Dm644 "$repo/installer/modules/$job/$file" \
-            "$installer/usr/lib/calamares/modules/$job/$file"
-    done
-done
-install -Dm755 "$repo/installer/launch.sh" "$installer/usr/bin/driftlark-install"
-install -Dm755 "$repo/installer/finalize-target.sh" "$installer/usr/lib/driftlark/finalize-target"
-install -Dm755 "$repo/installer/grub-install.sh" "$installer/usr/lib/driftlark/grub-install"
-install -Dm644 "$repo/installer/driftlark-install.desktop" "$installer/usr/share/applications/driftlark-install.desktop"
-package driftlark-installer all \
-    'driftlark-live, calamares (= 3.3.14-1+driftlark2), rsync, keyutils, pkexec, x11-xserver-utils' \
-    'Driftlark offline installer and disk policy'
+        package driftlark-base all \
+            "driftlark-core (= $version), driftlark-release (= $version), driftlark-defaults (= $version), driftlark-branding (= $version), driftlark-utils (= $version)" \
+            'Driftlark system entry point and legacy configuration owner'
+        ;;
+    base-files)
+        install -Dm644 "$root_files/usr/lib/driftlark/os-release" \
+            "$work/driftlark-base-files/usr/lib/driftlark/os-release"
+        for file in issue issue.net motd; do
+            install -Dm644 "$root_files/usr/share/driftlark/$file" \
+                "$work/driftlark-base-files/usr/share/driftlark/$file"
+        done
+        package driftlark-base-files all '' 'Driftlark operating system identity' true
+        ;;
+    release)
+        release="$work/driftlark-release"
+        install -d "$release/usr/share/driftlark"
+        printf 'package_version=%s\ndebian_suite=trixie\ndebian_snapshot=%s\n' "$version" "$snapshot" \
+            > "$release/usr/share/driftlark/release-info"
+        install -Dm644 "$repo/release/apt/driftlark.sources.example" \
+            "$release/usr/share/doc/driftlark-release/driftlark.sources.example"
+        install -Dm644 "$repo/release/apt/driftlark.pref.example" \
+            "$release/usr/share/doc/driftlark-release/driftlark.pref.example"
+        package driftlark-release all "driftlark-base-files (= $version)" 'Driftlark release and archive configuration'
+        ;;
+    branding)
+        branding="$work/driftlark-branding"
+        install -Dm644 "$repo/artwork/driftlark.png" "$branding/usr/share/pixmaps/driftlark.png"
+        install -Dm644 "$repo/artwork/icon.png" "$branding/usr/share/icons/hicolor/64x64/apps/driftlark.png"
+        sh "$repo/artwork/install-grub.sh" "$branding"
+        package driftlark-branding all '' 'Driftlark boot and distribution artwork' true
+        ;;
+    defaults)
+        # Keep existing administrator configurations in base during the transition.
+        # Defaults owns the pre-install hook, which works with both kernel packages.
+        defaults="$work/driftlark-defaults"
+        install -Dm755 "$root_files/etc/kernel/preinst.d/driftlark-boot-space" \
+            "$defaults/etc/kernel/preinst.d/driftlark-boot-space"
+        package driftlark-defaults all "driftlark-security (= $version)" 'Driftlark kernel installation policy' true
+        ;;
+    security)
+        security="$work/driftlark-security"
+        for program in updates kernel-guard; do
+            install -Dm755 "$repo/system/$program.py" "$security/usr/lib/driftlark/$program"
+        done
+        install -d "$security/usr/bin"
+        ln -s ../lib/driftlark/updates "$security/usr/bin/driftlark-updates"
+        install -d "$security/usr/lib/systemd/system"
+        install -m644 "$root_files"/usr/lib/systemd/system/driftlark-* "$security/usr/lib/systemd/system/"
+        for script in postinst prerm postrm; do
+            install -Dm755 "$repo/packaging/security.$script" "$security/DEBIAN/$script"
+        done
+        package driftlark-security all 'python3, apt, initramfs-tools, network-manager, nftables, apparmor' \
+            'Driftlark firewall and update safeguards' true
+        ;;
+    firmware)
+        firmware="$work/driftlark-firmware"
+        install -d "$firmware"
+        package driftlark-firmware all "$(deps firmware)" 'Firmware and microcode for supported amd64 hardware'
+        ;;
+    core)
+        core="$work/driftlark-core"
+        install -d "$core"
+        package driftlark-core all "$(deps base), driftlark-firmware (= $version), driftlark-security (= $version)" \
+            'Driftlark amd64 system platform'
+        ;;
+    utils)
+        utils="$work/driftlark-utils"
+        install -Dm755 "$repo/system/diagnostics.py" "$utils/usr/lib/driftlark/diagnostics"
+        install -Dm755 "$repo/system/larkfetch.py" "$utils/usr/bin/larkfetch"
+        ln -s ../lib/driftlark/diagnostics "$utils/usr/bin/driftlark-diagnostics"
+        ln -s driftlark-diagnostics "$utils/usr/bin/larkdoctor"
+        ln -s driftlark-updates "$utils/usr/bin/larkupdate"
+        package driftlark-utils all "driftlark-security (= $version), driftlark-base-files (= $version), python3" \
+            'Driftlark console tools' true
+        ;;
+    desktop)
+        cp -a "$repo/desktop/defaults/." "$work/driftlark-desktop/"
+        install -Dm644 "$repo/desktop/defaults/usr/share/driftlark/glass/wing.png" "$work/driftlark-desktop/usr/share/wallpapers/Driftlark/contents/images/1672x941.png"
+        install -Dm755 "$repo/apps/welcome/welcome.py" "$work/driftlark-desktop/usr/bin/driftlark-welcome"
+        package driftlark-desktop all "$(deps desktop)" 'Driftlark Wayland integration and desktop applications'
+        ;;
+    live)
+        install -Dm755 "$repo/installer/disks.py" "$work/driftlark-live/usr/bin/driftlark-installer-disks"
+        install -Dm755 "$repo/build/0999-driftlark-name" "$work/driftlark-live/usr/lib/live/config/0999-driftlark-name"
+        install -Dm755 "$repo/build/live-session.sh" "$work/driftlark-live/usr/lib/driftlark/live-session"
+        install -Dm755 "$repo/build/check-initramfs.sh" "$work/driftlark-live/usr/lib/driftlark/check-live-initramfs"
+        install -Dm644 "$repo/build/live-session.desktop" "$work/driftlark-live/etc/xdg/autostart/driftlark-live.desktop"
+        install -Dm644 "$repo/build/live-automount.conf" "$work/driftlark-live/etc/xdg/kded_device_automounterrc"
+        package driftlark-live all 'driftlark-desktop, live-boot, live-boot-initramfs-tools, live-config, live-config-systemd' 'Driftlark live boot integration'
+        ;;
+    installer)
+        installer="$work/driftlark-installer"
+        configuration="$installer/usr/share/driftlark-installer/calamares"
+        install -Dm644 "$repo/installer/settings.conf" "$configuration/settings.conf"
+        branding="$installer/usr/share/calamares/branding/driftlark"
+        install -Dm644 "$repo/installer/branding.desc" "$branding/branding.desc"
+        ln -s /usr/share/pixmaps/driftlark.png "$branding/driftlark.png"
+        for module in "$repo"/installer/modules/*.conf; do
+            install -Dm644 "$module" "$configuration/modules/$(basename "$module")"
+        done
+        for job in driftlarkguard driftlarklayout driftlarktrace; do
+            for file in module.desc main.py; do
+                install -Dm644 "$repo/installer/modules/$job/$file" \
+                    "$installer/usr/lib/calamares/modules/$job/$file"
+            done
+        done
+        install -Dm755 "$repo/installer/launch.sh" "$installer/usr/bin/driftlark-install"
+        install -Dm755 "$repo/installer/finalize-target.sh" "$installer/usr/lib/driftlark/finalize-target"
+        install -Dm755 "$repo/installer/grub-install.sh" "$installer/usr/lib/driftlark/grub-install"
+        install -Dm644 "$repo/installer/driftlark-install.desktop" "$installer/usr/share/applications/driftlark-install.desktop"
+        package driftlark-installer all \
+            'driftlark-live, calamares (= 3.3.14-1+driftlark2), rsync, keyutils, pkexec, x11-xserver-utils' \
+            'Driftlark offline installer and disk policy'
+        ;;
+    *) exit 2 ;;
+esac

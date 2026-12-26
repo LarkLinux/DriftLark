@@ -140,13 +140,18 @@ live_root_save() (
 apply_live_product_hooks() {
     unshare --mount --propagation private bash -euo pipefail -c '
         root=$1
-        shift
+        store=$2
+        runner=$3
+        init_hook=$4
+        shift 4
         mount -t proc -o ro proc "$root/proc"
         mount -t sysfs -o ro sysfs "$root/sys"
         mount --bind /dev "$root/dev"
         for hook; do
             chroot "$root" /bin/sh -s < "$hook"
         done
-    ' driftlark-hooks "$work/chroot" "$repo/build/locale.hook.chroot" \
-        "$repo/build/installer.hook.chroot" "$repo/build/branding.hook.chroot" "$repo/build/initramfs.hook.chroot"
+        bash "$runner" "$root" "$store" "$init_hook"
+    ' driftlark-hooks "$work/chroot" "$out/.initramfs-cache" "$repo/build/cache-initramfs.sh" \
+        "$repo/build/initramfs.hook.chroot" "$repo/build/locale.hook.chroot" \
+        "$repo/build/installer.hook.chroot" "$repo/build/branding.hook.chroot"
 }

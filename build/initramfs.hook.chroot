@@ -7,6 +7,7 @@ test -x /usr/share/initramfs-tools/hooks/live
 for kernel in /boot/vmlinuz-*; do
     test -s "$kernel"
     release=${kernel#/boot/vmlinuz-}
+    if [ -n "${1:-}" ] && [ "$1" != "$release" ]; then continue; fi
     test -d "/lib/modules/$release"
     destination="/boot/initrd.img-$release"
     work=$(mktemp -d /boot/.driftlark-initrd.XXXXXXXX)
