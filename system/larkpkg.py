@@ -122,6 +122,24 @@ def apply(api, args, policy):
 def cli(argv, api):
     parser = argparse.ArgumentParser(prog="lark", allow_abbrev=False)
     commands = parser.add_subparsers(dest="action", required=True)
+    groups = {"dev": "inspect a project or run a resource-limited task",
+              "agent": "create and review an offline agent workspace",
+              "drivers": "show device and kernel module candidates",
+              "power": "inspect or change CPU energy preferences",
+              "memory": "show memory pressure or configure ZRAM",
+              "recovery": "manage package and configuration checkpoints"}
+    for name, description in groups.items():
+        commands.add_parser(name, help=description)
+    if argv and argv[0] in groups:
+        name = argv[0]
+        if name in ("dev", "agent"):
+            import larkdev
+            return larkdev.cli(name, argv[1:])
+        if name == "recovery":
+            import larkcheckpoints
+            return larkcheckpoints.cli(argv[1:], api)
+        import larkresources
+        return larkresources.cli(name, argv[1:], api)
     for action in ("install", "remove", "rollback"):
         cmd = commands.add_parser(action, allow_abbrev=False)
         cmd.add_argument("package")

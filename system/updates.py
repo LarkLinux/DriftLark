@@ -162,6 +162,9 @@ def transaction(args, policy, changes=None):
     code = refresh() or simulation(changes=changes if args.command == "apply" else None)
     if code:
         return code
+    if args.command == "apply" and changes:
+        import larkcheckpoints
+        print("Checkpoint", larkcheckpoints.create("before-upgrade"), flush=True)
     options = ["--download-only"] if args.command == "download" else []
     result = run(APT, "--no-remove", "--with-new-pkgs", *options, "upgrade")
     if not result.returncode and args.command == "apply":
@@ -195,6 +198,10 @@ def record(command, operation, changes):
     entries.append(event)
     maintenance.write(HISTORY, entries)
     try:
+        if command.startswith("pkg-") and changes:
+            import larkcheckpoints
+            event["checkpoint"] = larkcheckpoints.create(command)
+            maintenance.write(HISTORY, entries)
         code = operation()
         event.update(result="skipped" if code is None else "failed" if code else "ok", exitCode=code)
         return code or 0

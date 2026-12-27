@@ -18,7 +18,7 @@ SYSTEM = {
     'release': 'release/apt',
     'branding': ART + ' artwork/driftlark.png artwork/icon.png',
     'defaults': 'system/root/etc/kernel/preinst.d/driftlark-boot-space',
-    'security': 'system/root/etc/driftlark/firewall.nft system/bootcheck.py system/larkramfs.py system/larkramfs-init-bottom system/repository.py system/larkpkg.py release/apt/driftlark.pref.example system/maintenance.py system/updates.py system/kernel-guard.py system/root/usr/lib/systemd/system packaging/security.postinst packaging/security.prerm packaging/security.postrm',
+    'security': 'system/root/etc/driftlark/firewall.nft system/bootcheck.py system/larkramfs.py system/larkramfs-init-bottom system/repository.py system/larkpkg.py system/larkresources.py system/larkdev.py system/larkcheckpoints.py release/apt/driftlark.pref.example system/maintenance.py system/updates.py system/kernel-guard.py system/root/usr/lib/systemd/system packaging/security.postinst packaging/security.prerm packaging/security.postrm',
     'firmware': 'packaging/firmware.depends',
     'core': 'packaging/base.depends',
     'utils': 'system/larkadmin.py system/diagnostics.py system/larkfetch.py',

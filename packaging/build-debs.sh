@@ -129,6 +129,9 @@ case "$3" in
         install -Dm644 "$repo/system/larkramfs.py" "$security/usr/lib/driftlark/larkramfs.py"
         install -Dm644 "$repo/system/bootcheck.py" "$security/usr/lib/driftlark/bootcheck.py"
         install -Dm644 "$repo/system/maintenance.py" "$security/usr/lib/driftlark/maintenance.py"
+        for module in larkresources larkdev larkcheckpoints; do
+            install -Dm644 "$repo/system/$module.py" "$security/usr/lib/driftlark/$module.py"
+        done
         install -Dm644 "$repo/system/larkpkg.py" "$security/usr/lib/driftlark/larkpkg.py"
         ln -s ../lib/driftlark/updates "$security/usr/bin/lark"
         ln -s ../lib/driftlark/updates "$security/usr/bin/larkpkg"
@@ -167,7 +170,7 @@ case "$3" in
             ln -s ../lib/driftlark/larkadmin "$utils/usr/bin/$name"
         done
         ln -s driftlark-updates "$utils/usr/bin/larkupdate"
-        package driftlark-utils all "driftlark-security (= $version), driftlark-base-files (= $version), python3, grub2-common, util-linux, systemd, mokutil, sbsigntool, openssl" \
+        package driftlark-utils all "driftlark-security (= $version), driftlark-base-files (= $version), python3, grub2-common, util-linux, systemd, mokutil, sbsigntool, openssl, git, bubblewrap, kmod" \
             'Driftlark console tools' true
         ;;
     desktop)
