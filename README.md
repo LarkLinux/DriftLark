@@ -1,15 +1,13 @@
 <p align="center">
-  <img src="docs/assets/driftlark.png" width="144" alt="DriftLark">
+  <img src="artwork/driftlark.png" width="144" alt="DriftLark">
 </p>
 <h1 align="center">DriftLark Linux</h1>
 <p align="center">A Linux distribution for developers working on desktops and laptops</p>
 <p align="center">
+  <code>nightly9</code> <code>amd64</code> <code>UEFI</code>
   <a href="https://github.com/LarkLinux/DriftLark/actions/workflows/checks.yml"><img src="https://github.com/LarkLinux/DriftLark/actions/workflows/checks.yml/badge.svg" alt="Checks"></a>
-  <img src="https://img.shields.io/badge/nightly-9-445CFF" alt="nightly9">
-  <img src="https://img.shields.io/badge/amd64-UEFI-00BFD7" alt="amd64 UEFI">
 </p>
 <p align="center">
-  <a href="README.uk.md">Українською</a> ·
   <a href="#compare-two-agent-runs">Agent workspaces</a> ·
   <a href="#check-the-source-tree">Quick start</a> ·
   <a href="docs/virtualbox.md">Build guide</a> ·
