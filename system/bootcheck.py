@@ -105,7 +105,9 @@ def installed_menu(text, versions):
         version = linux[1].removeprefix("/vmlinuz-")
         require(version in versions and initrd[-1] == "/initrd.img-" + version,
                 f"{version}: GRUB kernel/initrd mismatch")
-        require("boot=live" not in linux and any(arg.startswith("root=") and len(arg) > 5 for arg in linux),
+        roots = [arg for arg in linux[2:] if arg.startswith("root=")]
+        require(len(roots) == 1 and len(roots[0]) > 5 and "boot=live" not in linux
+                and not any(arg.startswith(("init=", "rdinit=")) for arg in linux[2:]),
                 f"{version}: invalid installed root")
         if "single" not in linux and "recovery" not in linux:
             found.add(version)

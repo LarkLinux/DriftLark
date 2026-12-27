@@ -188,12 +188,114 @@ def recover(action):
     return {"completed": action}
 
 
+def boot_environment():
+    env = BOOT / "grub/grubenv"
+    if not env.is_file() or env.is_symlink():
+        raise ValueError("missing GRUB environment")
+    lines = read("/usr/bin/grub-editenv", env, "list").splitlines()
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+def secure_boot():
+    flag = Path("/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c")
+    try:
+        data = flag.read_bytes()
+    except OSError:
+        return None
+    return bool(data[4]) if len(data) == 5 and data[4] in (0, 1) else None
+
+
+def boot_target(text, version):
+    entry = menu_target(text, version)
+    if read("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", "linux-image-" + version) != "installed":
+        raise ValueError("kernel package missing")
+    bootcheck.verify_pair(Path("/"), version)
+    if version.endswith("-driftlark") and secure_boot() is not False:
+        raise ValueError("LarkKernel signing is not validated for Secure Boot")
+    return entry
+
+
+def select_boot(version=None):
+    """Pin the validated running kernel, optionally trying another for one boot."""
+    status = kernels()
+    running = status["running"]
+    if status["knownGood"] != running:
+        raise ValueError("validate the running kernel with larkrecovery mark-good first")
+    if version is not None and (version == running or version not in status["bootPairs"]
+                                or not version.endswith("-driftlark")):
+        raise ValueError("choose a different installed LarkKernel")
+    device = read("/usr/bin/findmnt", "-rn", "-M", "/boot", "-t", "ext4", "-o", "SOURCE")
+    if not device.startswith("/dev/") or read("/usr/bin/lsblk", "-dnro", "TYPE", device) != "part":
+        raise ValueError("GRUB needs a separate plain ext4 boot partition")
+    cfg = BOOT / "grub/grub.cfg"
+    if not cfg.is_file() or cfg.is_symlink():
+        raise ValueError("missing GRUB configuration")
+    execute("/usr/bin/grub-script-check", cfg)
+    text = cfg.read_text()
+    defaults = [line.strip() for line in text.splitlines() if line.strip().startswith("set default=")]
+    if not re.search(r"(?m)^\s*set next_entry=\s*\n\s*save_env next_entry\s*$", text):
+        raise ValueError("GRUB cannot clear a one-time boot selection")
+    if re.search(r"(?m)^\s*savedefault\s*$", text):
+        raise ValueError("disable GRUB_SAVEDEFAULT before a trial boot")
+    if defaults != ['set default="${next_entry}"', 'set default="${saved_entry}"']:
+        raise ValueError("expected DriftLark saved-entry policy; check update-grub")
+    bootcheck.installed_menu(text, set(status["bootPairs"]))
+    desired = {"saved_entry": boot_target(text, running)}
+    if version:
+        desired["next_entry"] = boot_target(text, version)
+    previous = boot_environment()
+    if previous.get("next_entry") or previous.get("prev_saved_entry"):
+        raise ValueError("another boot selection is pending")
+    execute("/usr/bin/grub-editenv", BOOT / "grub/grubenv", "set",
+            *(f"{key}={value}" for key, value in desired.items()))
+    updated = boot_environment()
+    if not all(updated.get(k) == v for k, v in desired.items()):
+        raise ValueError("GRUB selection could not be verified; inspect grubenv before reboot")
+    return {"defaultKernel": running, "nextKernel": version or running, "rebooted": False}
+
+
+def boot_command(program, args):
+    if args.action == "status":
+        result = kernels()
+        result["secureBoot"] = secure_boot()
+        try:
+            env = boot_environment()
+            result.update(defaultEntry=env.get("saved_entry"), nextEntry=env.get("next_entry"))
+        except (ValueError, OSError, subprocess.SubprocessError):
+            result["grubEnvironmentReadable"] = False
+        return result
+    if args.action == "verify":
+        if program == "larkboot":
+            return {"verified": bootcheck.installed(Path("/"))}
+        bootcheck.verify_pair(Path("/"), args.version)
+        return {"verified": args.version}
+    import fcntl
+    with open("/run/driftlark-update.lock", "a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if program == "larkboot":
+            return select_boot(getattr(args, "version", None))
+        import larkramfs
+        return larkramfs.build(args.version, restore=args.action == "restore")
+
+
 def main(program, argv):
     parser = argparse.ArgumentParser(prog=program, allow_abbrev=False)
     commands = parser.add_subparsers(dest="action")
-    if program not in ("larkconfig", "larkinit", "larkrecovery"):
+    boot_cli = program in ("larkboot", "larkramfs")
+    if boot_cli:
+        commands.add_parser("status")
+        verify = commands.add_parser("verify")
+        if program == "larkramfs":
+            verify.add_argument("version")
+        for action in (("try", "pin") if program == "larkboot" else ("rebuild", "restore")):
+            cmd = commands.add_parser(action, allow_abbrev=False)
+            if action != "pin":
+                cmd.add_argument("version")
+            cmd.add_argument("--confirm", action="store_true", required=True)
+        parser.set_defaults(action="status")
+    elif program not in ("larkconfig", "larkinit", "larkrecovery"):
         parser.error("use larkconfig, larkinit or larkrecovery")
-    if program == "larkconfig":
+    elif program == "larkconfig":
         commands.add_parser("show")
         for action in ("get", "set", "reset"):
             cmd = commands.add_parser(action)
@@ -212,13 +314,15 @@ def main(program, argv):
     args = parser.parse_args(argv)
 
     def dispatch():
+        if boot_cli:
+            return boot_command(program, args)
         if program == "larkconfig":
             return configure(args)
         if program == "larkinit":
             return initialization() if args.action == "status" else initialize()
         return recover(args.action)
 
-    if args.action in ("status", "get", "show"):
+    if args.action in ("status", "get", "show", "verify"):
         result = dispatch()
     else:
         with exclusive():

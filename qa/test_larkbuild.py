@@ -41,6 +41,9 @@ class Planning(unittest.TestCase):
     def test_boot_checker(self):
         self.check_change('system/bootcheck.py', 'security initramfs rootfs iso')
 
+    def test_larkramfs(self):
+        self.check_change('system/larkramfs.py', 'security initramfs rootfs iso')
+
     def test_initramfs(self):
         self.check_change('build/initramfs.hook.chroot', 'initramfs rootfs iso')
 

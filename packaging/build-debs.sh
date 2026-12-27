@@ -10,14 +10,14 @@ case "$profile" in
 esac
 out=$(realpath -m -- "${1:-$repo/out/debs}")
 snapshot=$(cat "$repo/build/snapshot.txt")
-version="${DRIFTLARK_VERSION:-0.1.0~nightly8}"
+version="${DRIFTLARK_VERSION:-0.1.0~nightly9}"
 if [[ $# -lt 3 ]]; then
     export DRIFTLARK_VERSION="$version"
     exec python3 -B "$repo/build/larkbuild.py" packages "$out" "$profile"
 fi
 dpkg --validate-version "$version"
-dpkg --compare-versions "$version" ge '0.1.0~nightly8' || {
-    echo 'LarkCore requires a package version of at least 0.1.0~nightly8.' >&2
+dpkg --compare-versions "$version" ge '0.1.0~nightly9' || {
+    echo 'LarkBoot requires a package version of at least 0.1.0~nightly9.' >&2
     exit 1
 }
 test "$(dpkg --print-architecture)" = amd64
@@ -125,6 +125,7 @@ case "$3" in
         for program in updates kernel-guard; do
             install -Dm755 "$repo/system/$program.py" "$security/usr/lib/driftlark/$program"
         done
+        install -Dm644 "$repo/system/larkramfs.py" "$security/usr/lib/driftlark/larkramfs.py"
         install -Dm644 "$repo/system/bootcheck.py" "$security/usr/lib/driftlark/bootcheck.py"
         install -Dm644 "$repo/system/maintenance.py" "$security/usr/lib/driftlark/maintenance.py"
         install -Dm644 "$repo/system/repository.py" "$security/usr/lib/driftlark/repository.py"
@@ -158,7 +159,7 @@ case "$3" in
         ln -s ../lib/driftlark/diagnostics "$utils/usr/bin/driftlark-diagnostics"
         ln -s driftlark-diagnostics "$utils/usr/bin/larkdoctor"
         install -Dm755 "$repo/system/larkadmin.py" "$utils/usr/lib/driftlark/larkadmin"
-        for name in larkconfig larkinit larkrecovery; do
+        for name in larkconfig larkinit larkrecovery larkboot larkramfs; do
             ln -s ../lib/driftlark/larkadmin "$utils/usr/bin/$name"
         done
         ln -s driftlark-updates "$utils/usr/bin/larkupdate"
