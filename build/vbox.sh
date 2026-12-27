@@ -55,7 +55,7 @@ if [[ $action == prepare ]]; then
         libssl-dev libelf-dev libdw-dev libcap-dev libncurses-dev pkg-config pahole \
         openssl cpio rsync xz-utils zstd kmod patch live-build debootstrap xorriso \
         squashfs-tools dosfstools mtools apt-utils grub-common initramfs-tools-core \
-        nftables tmux
+        nftables tmux pinentry-curses
     sudo apt-get --no-remove --no-install-recommends build-dep calamares=3.3.14-1
     install -d -m0700 "$out/inputs/public-keys"
     gpg --homedir "$out/inputs/public-keys" --batch --auto-key-locate clear,wkd --locate-keys gregkh@kernel.org

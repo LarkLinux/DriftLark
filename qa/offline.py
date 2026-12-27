@@ -7,7 +7,7 @@ QA = Path(__file__).resolve().parent
 sys.path.insert(0, str(QA))
 TESTS = (
     "test_system.DiskTests", "test_system.LayoutTests", "test_system.MaintenanceTests",
-    "test_boot", "test_builder", "test_larkbuild", "test_maintenance", "test_archive", "test_larkrepo",
+    "test_boot", "test_builder", "test_fetch", "test_local_repo", "test_larkbuild", "test_maintenance", "test_archive", "test_larkrepo",
 )
 
 if __name__ == "__main__":

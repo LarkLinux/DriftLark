@@ -45,6 +45,28 @@ mv -Tf "current-$$" current""")
     print("Guest sources verified in ~/larkbuild/current")
 
 
+def send_seed():
+    from vbox_seed import NAME, stage
+    digest = stage(ROOT / "out/larkcore-build/system-debs", OUT)
+    folder = f"{GUEST}/seeds/{digest}"
+    transfer("ssh", DEST, f"umask 077; mkdir -p {folder}")
+    transfer("scp", NAME, f"{DEST}:{folder}/")
+    transfer("ssh", DEST, f"""set -eu
+cd {folder}
+echo '{digest}  {NAME}' | sha256sum -c -
+if ! test -e input; then
+    tmp=$(mktemp -d)
+    tar -xf {NAME} -C "$tmp"
+    mv -T "$tmp" input
+fi
+(cd input && sha256sum -c --strict --quiet SHA256SUMS)
+cd ../..
+test ! -e seed || test -L seed
+ln -s "seeds/{digest}/input" "seed-$$"
+mv -Tf "seed-$$" seed""")
+    print("Verified test packages in ~/larkbuild/seed")
+
+
 def manifest(text, stage):
     files = {}
     seen = set()
@@ -86,9 +108,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("send")
+    actions.add_parser("seed")
     actions.add_parser("fetch").add_argument("stage", choices=["full", "iso", "kernel", "packages"])
     args = parser.parse_args()
     if args.action == "send":
         send()
+    elif args.action == "seed":
+        send_seed()
     else:
         fetch(args.stage)
