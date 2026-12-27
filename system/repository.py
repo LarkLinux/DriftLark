@@ -129,6 +129,21 @@ def change(args, run, unmetered):
         raise
 
 
+def existing_action(args, run, unmetered):
+    data = current()
+    if not data:
+        raise ValueError("no managed repository")
+    if args.action == "check":
+        if not args.allow_metered and not unmetered():
+            raise ValueError("network_consent_required")
+        suites = [data["channel"]] + (["security"] if data["security"] else [])
+        probe(render(**data)[0], suites, run)
+        return
+    # Switching channels must never silently change the host, key or security policy.
+    args.url, args.fingerprint, args.security = data["url"], data["fingerprint"], data["security"]
+    change(args, run, unmetered)
+
+
 def cli(argv, run, unmetered, lock):
     parser = argparse.ArgumentParser(prog="larkrepo", allow_abbrev=False)
     actions = parser.add_subparsers(dest="action")
@@ -139,14 +154,21 @@ def cli(argv, run, unmetered, lock):
     enable.add_argument("--fingerprint", required=True)
     enable.add_argument("--security", action="store_true", help="also subscribe to security")
     enable.add_argument("--allow-metered", action="store_true")
-    for command in (enable, actions.add_parser("disable", allow_abbrev=False)):
+    switch = actions.add_parser("switch", allow_abbrev=False)
+    switch.add_argument("channel", choices=CHANNELS)
+    switch.add_argument("--allow-metered", action="store_true")
+    actions.add_parser("check", allow_abbrev=False).add_argument("--allow-metered", action="store_true")
+    for command in (enable, switch, actions.add_parser("disable", allow_abbrev=False)):
         command.add_argument("--confirm", action="store_true", required=True)
     args = parser.parse_args(argv)
-    if args.action in ("enable", "disable"):
+    if args.action in ("enable", "disable", "check", "switch"):
         if os.geteuid() != 0:
             raise PermissionError("administrator_required")
         with lock():
-            change(args, run, unmetered)
+            if args.action in ("switch", "check"):
+                existing_action(args, run, unmetered)
+            else:
+                change(args, run, unmetered)
     data = current()
     print(json.dumps({"enabled": bool(data), "repository": data,
                       "keyringPresent": KEY.is_file()}, indent=2))

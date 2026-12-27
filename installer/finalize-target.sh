@@ -37,7 +37,7 @@ Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
 EOF
 install -d -m 0755 /etc/initramfs-tools/conf.d
 printf '%s\n' 'UMASK=0077' > /etc/initramfs-tools/conf.d/70-driftlark
-update-initramfs -u -k all
+/usr/bin/python3 -B /usr/lib/driftlark/larkramfs.py --target
 init=$(readlink -f /sbin/init)
 test -x "$init"
 "$init" --version >/dev/null

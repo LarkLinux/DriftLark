@@ -1,0 +1,14 @@
+#!/bin/sh
+# initramfs-tools runs this before /run is moved to the installed root.
+case "${1:-}" in prereqs) exit 0 ;; esac
+set -eu
+. /scripts/functions
+root=${rootmnt:-/root}
+[ -f "$root/usr/lib/driftlark/os-release" ] || exit 0
+version=$(uname -r)
+if [ ! -x "$root/usr/lib/systemd/systemd" ] || [ ! -d "$root/usr/lib/modules/$version" ]; then
+    panic "LarkRamfs: missing systemd or kernel modules for $version"
+    exit 1
+fi
+mkdir -p /run/initramfs
+printf '%s\n' "$version" > /run/initramfs/larkramfs

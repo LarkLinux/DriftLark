@@ -125,9 +125,13 @@ case "$3" in
         for program in updates kernel-guard; do
             install -Dm755 "$repo/system/$program.py" "$security/usr/lib/driftlark/$program"
         done
+        install -Dm755 "$repo/system/larkramfs-init-bottom" "$security/usr/share/initramfs-tools/scripts/init-bottom/larkramfs"
         install -Dm644 "$repo/system/larkramfs.py" "$security/usr/lib/driftlark/larkramfs.py"
         install -Dm644 "$repo/system/bootcheck.py" "$security/usr/lib/driftlark/bootcheck.py"
         install -Dm644 "$repo/system/maintenance.py" "$security/usr/lib/driftlark/maintenance.py"
+        install -Dm644 "$repo/system/larkpkg.py" "$security/usr/lib/driftlark/larkpkg.py"
+        ln -s ../lib/driftlark/updates "$security/usr/bin/lark"
+        ln -s ../lib/driftlark/updates "$security/usr/bin/larkpkg"
         install -Dm644 "$repo/system/repository.py" "$security/usr/lib/driftlark/repository.py"
         install -Dm644 "$repo/release/apt/driftlark.pref.example" "$security/usr/share/driftlark/driftlark.pref.example"
         install -d "$security/usr/bin"
@@ -163,7 +167,7 @@ case "$3" in
             ln -s ../lib/driftlark/larkadmin "$utils/usr/bin/$name"
         done
         ln -s driftlark-updates "$utils/usr/bin/larkupdate"
-        package driftlark-utils all "driftlark-security (= $version), driftlark-base-files (= $version), python3, grub2-common, util-linux, systemd" \
+        package driftlark-utils all "driftlark-security (= $version), driftlark-base-files (= $version), python3, grub2-common, util-linux, systemd, mokutil, sbsigntool, openssl" \
             'Driftlark console tools' true
         ;;
     desktop)

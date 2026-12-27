@@ -210,12 +210,102 @@ def boot_target(text, version):
     if read("/usr/bin/dpkg-query", "-W", "-f=${db:Status-Status}", "linux-image-" + version) != "installed":
         raise ValueError("kernel package missing")
     bootcheck.verify_pair(Path("/"), version)
-    if version.endswith("-driftlark") and secure_boot() is not False:
-        raise ValueError("LarkKernel signing is not validated for Secure Boot")
+    secure = secure_boot()
+    if version.endswith("-driftlark") and secure is not False:
+        if secure is None:
+            raise ValueError("Secure Boot state unavailable")
+        trusted_image(version)
     return entry
 
 
-def select_boot(version=None):
+def trusted_image(version):
+    """The exact certificate used by sbverify must also be enrolled in MOK."""
+    import tempfile
+    if not VERSION.fullmatch(version):
+        raise ValueError("invalid release")
+    cert = Path("/usr/share/driftlark/secureboot") / (version + ".der")
+    if not cert.is_file() or cert.is_symlink():
+        raise ValueError("missing LarkKernel Secure Boot certificate")
+    with tempfile.TemporaryDirectory() as tmp:
+        pem = Path(tmp) / "signer.pem"
+        execute("/usr/bin/openssl", "x509", "-inform", "DER", "-in", cert, "-out", pem)
+        execute("/usr/bin/sbverify", "--cert", pem, BOOT / ("vmlinuz-" + version))
+        execute("/usr/bin/mokutil", "--test-key", cert)
+
+
+def boot_id():
+    return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+
+
+def finish_trial(cancel=False):
+    env = boot_environment()
+    candidate = env.get("lark_candidate")
+    if not candidate:
+        return {"trial": "none"}
+    if not VERSION.fullmatch(candidate) or not candidate.endswith("-driftlark"):
+        raise ValueError("invalid trial state")
+    previous = env.get("lark_previous", "")
+    if not VERSION.fullmatch(previous) or previous == candidate:
+        raise ValueError("invalid fallback state")
+    cfg = BOOT / "grub/grub.cfg"
+    execute("/usr/bin/grub-script-check", cfg)
+    text = cfg.read_text()
+    fallback = menu_target(text, previous)
+    target = menu_target(text, candidate)
+    if env.get("saved_entry") != fallback or env.get("next_entry") not in (None, "", target):
+        raise ValueError("boot selection changed outside LarkBoot")
+    if not cancel and env.get("lark_origin") == boot_id():
+        return {"trial": "pending"}
+    running = os.uname().release
+    result = "cancelled" if cancel else "fallback"
+    selected = fallback
+    reason = None
+    if not cancel and running == candidate and not env.get("next_entry"):
+        try:
+            marker = Path("/run/initramfs/larkramfs")
+            if marker.read_text().strip() != candidate:
+                raise ValueError("early boot marker mismatch")
+            execute(SYSTEMCTL, "is-active", "--quiet", "multi-user.target")
+            execute(SYSTEMCTL, "is-active", "--quiet", "local-fs.target")
+            if read(SYSTEMCTL, "is-system-running") != "running":
+                raise ValueError("system not healthy")
+            bootcheck.installed(Path("/"))
+            boot_target(text, candidate)
+            execute("/usr/lib/driftlark/kernel-guard", "--mark-good")
+            selected, result = target, "accepted"
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            reason = str(exc)
+            result = "rejected"
+    desired = {"saved_entry": selected, "next_entry": "", "lark_candidate": "",
+               "lark_origin": "", "lark_result": result}
+    try:
+        save_environment(desired)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        if result == "accepted":
+            # Restore the matching safety marker if GRUB could not commit.
+            import tempfile
+            with tempfile.NamedTemporaryFile(dir=GOOD.parent, delete=False) as marker:
+                marker.write((previous + "\n").encode("ascii"))
+                marker.flush()
+                os.fsync(marker.fileno())
+            Path(marker.name).chmod(0o644)
+            Path(marker.name).replace(GOOD)
+        raise
+    report = {"trial": result, "candidate": candidate, "previous": previous,
+              "running": running, "reason": reason, "rebooted": False}
+    policy.write(policy.STATE / "last-trial.json", report)
+    return report
+
+
+def save_environment(desired):
+    execute("/usr/bin/grub-editenv", BOOT / "grub/grubenv", "set",
+            *(f"{key}={value}" for key, value in desired.items()))
+    updated = boot_environment()
+    if not all(updated.get(k, "") == v for k, v in desired.items()):
+        raise ValueError("GRUB selection could not be verified; inspect grubenv before reboot")
+
+
+def select_boot(version=None, adopt=False):
     """Pin the validated running kernel, optionally trying another for one boot."""
     status = kernels()
     running = status["running"]
@@ -246,21 +336,54 @@ def select_boot(version=None):
     previous = boot_environment()
     if previous.get("next_entry") or previous.get("prev_saved_entry"):
         raise ValueError("another boot selection is pending")
-    execute("/usr/bin/grub-editenv", BOOT / "grub/grubenv", "set",
-            *(f"{key}={value}" for key, value in desired.items()))
-    updated = boot_environment()
-    if not all(updated.get(k) == v for k, v in desired.items()):
-        raise ValueError("GRUB selection could not be verified; inspect grubenv before reboot")
+    if previous.get("lark_candidate"):
+        raise ValueError("finish the pending adoption first")
+    if adopt:
+        if not version:
+            raise ValueError("missing candidate")
+        bootcheck.check_initrd(BOOT / ("initrd.img-" + version), version, False,
+                              bootcheck.layout(Path("/")), require_hook=True)
+        desired.update(lark_candidate=version, lark_previous=running,
+                       lark_origin=boot_id(), lark_result="pending")
+    save_environment(desired)
     return {"defaultKernel": running, "nextKernel": version or running, "rebooted": False}
 
 
+def deploy_kernel():
+    """Reserve the running fallback before APT can make a new image the first menu entry."""
+    import fcntl
+    with open("/run/driftlark-update.lock", "a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        select_boot()
+    # LarkPkg owns the update lock during the APT transaction.
+    execute("/usr/bin/lark", "install", "driftlark-kernel", "--confirm")
+    depends = read("/usr/bin/dpkg-query", "-W", "-f=${Depends}", "driftlark-kernel")
+    version = kernel_dependency(depends)
+    with open("/run/driftlark-update.lock", "a") as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if version == os.uname().release:
+            return {"defaultKernel": version, "rebooted": False}
+        return select_boot(version, adopt=True)
+
+
+def kernel_dependency(depends):
+    versions = re.findall(r"(?:^|,\s*)linux-image-([0-9][a-z0-9.+~-]*-driftlark)\s+\(= [^()]+\)", depends)
+    if len(versions) != 1:
+        raise ValueError("ambiguous LarkKernel metapackage")
+    return versions[0]
+
+
 def boot_command(program, args):
+    if program == "larkboot" and args.action == "deploy":
+        return deploy_kernel()
     if args.action == "status":
         result = kernels()
         result["secureBoot"] = secure_boot()
         try:
             env = boot_environment()
-            result.update(defaultEntry=env.get("saved_entry"), nextEntry=env.get("next_entry"))
+            result.update(defaultEntry=env.get("saved_entry"), nextEntry=env.get("next_entry"),
+                          trial=env.get("lark_candidate") or None, lastResult=env.get("lark_result"),
+                          previous=env.get("lark_previous"))
         except (ValueError, OSError, subprocess.SubprocessError):
             result["grubEnvironmentReadable"] = False
         return result
@@ -273,9 +396,11 @@ def boot_command(program, args):
     with open("/run/driftlark-update.lock", "a") as guard:
         fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if program == "larkboot":
-            return select_boot(getattr(args, "version", None))
+            if args.action in ("settle", "cancel"):
+                return finish_trial(args.action == "cancel")
+            return select_boot(getattr(args, "version", None), args.action == "adopt")
         import larkramfs
-        return larkramfs.build(args.version, restore=args.action == "restore")
+        return larkramfs.build(args.version, restore=args.action == "restore", recover=args.action == "repair")
 
 
 def main(program, argv):
@@ -287,9 +412,9 @@ def main(program, argv):
         verify = commands.add_parser("verify")
         if program == "larkramfs":
             verify.add_argument("version")
-        for action in (("try", "pin") if program == "larkboot" else ("rebuild", "restore")):
+        for action in (("try", "pin", "adopt", "settle", "cancel", "deploy") if program == "larkboot" else ("rebuild", "restore", "repair")):
             cmd = commands.add_parser(action, allow_abbrev=False)
-            if action != "pin":
+            if action not in ("pin", "settle", "cancel", "deploy"):
                 cmd.add_argument("version")
             cmd.add_argument("--confirm", action="store_true", required=True)
         parser.set_defaults(action="status")

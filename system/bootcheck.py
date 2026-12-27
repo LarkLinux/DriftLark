@@ -45,11 +45,14 @@ def check_listing(listing, version, live, encrypted=False):
                 f"{version}: missing encrypted root configuration")
 
 
-def check_initrd(path, version, live, encrypted=False):
+def check_initrd(path, version, live, encrypted=False, *, require_hook=False):
     require(path.is_file() and path.stat().st_size, f"{version}: missing or empty initrd")
     listing = subprocess.check_output(["/usr/bin/lsinitramfs", str(path)], text=True,
                                       errors="replace", timeout=180)
     check_listing(listing, version, live, encrypted)
+    if require_hook:
+        require("scripts/init-bottom/larkramfs" in {line.removeprefix("./") for line in listing.splitlines()},
+                "LarkRamfs early boot script is missing")
 
 
 def entries(text):

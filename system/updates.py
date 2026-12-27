@@ -74,22 +74,47 @@ def status(minimum=30):
     }
 
 
-def simulation(machine=False):
-    args = (APT, "-s", "--no-remove", "--with-new-pkgs", "upgrade")
-    if not machine:
-        return run(*args).returncode
-    result = run(*args, capture=True)
-    packages = []
-    if result.returncode == 0:
-        for line in result.stdout.splitlines():
-            if not line.startswith("Inst "):
-                continue
+def parse_plan(text):
+    changes = []
+    for line in text.splitlines():
+        if line.startswith("Inst "):
             match = re.match(r"Inst ([a-z0-9.+:-]+) (?:\[([^\]]+)\] )?\(([^ )]+)", line)
             if not match:
                 raise ValueError("unrecognized APT simulation output")
-            packages.append(dict(package=match[1], installed=match[2], candidate=match[3]))
-    print(json.dumps({"ok": result.returncode == 0, "packages": packages}))
+            changes.append(dict(package=match[1], installed=match[2], candidate=match[3]))
+        elif line.startswith(("Remv ", "Purg ")):
+            match = re.match(r"(?:Remv|Purg) ([a-z0-9.+:-]+) \[([^\]]+)\]", line)
+            if not match:
+                raise ValueError("unrecognized APT removal")
+            changes.append(dict(package=match[1], installed=match[2], candidate=None))
+    return changes
+
+
+def simulation(machine=False, changes=None):
+    args = (APT, "-s", "--no-remove", "--with-new-pkgs", "upgrade")
+    result = run(*args, capture=True)
+    packages = [] if result.returncode else parse_plan(result.stdout)
+    if any(p["candidate"] is None for p in packages):
+        raise ValueError("unexpected removal during upgrade")
+    if changes is not None:
+        changes.extend(packages)
+    if machine:
+        print(json.dumps({"ok": result.returncode == 0, "packages": packages}))
+    else:
+        print(result.stdout, end="")
+        if result.stderr:
+            print(result.stderr, file=sys.stderr, end="")
     return result.returncode
+
+
+def check_fallback():
+    if not meta_installed():
+        raise ValueError("kernel_meta_required")
+    backup = known_good_kernel()
+    if not backup:
+        raise ValueError("validate_running_kernel_first")
+    import bootcheck
+    bootcheck.verify_pair(Path("/"), backup)
 
 
 @contextmanager
@@ -108,13 +133,18 @@ def refresh():
     return code
 
 
-def transaction(args, policy):
+def transaction(args, policy, changes=None):
     if args.command == "mark-kernel-good":
         return run("/usr/lib/driftlark/kernel-guard", "--mark-good").returncode
     if args.command in ("apply", "repair") and not on_adequate_power(policy["min_battery_percent"]):
         raise ValueError("power_required")
+    if args.command == "clean":
+        return run(APT, "autoclean").returncode
     if args.command == "repair":
-        return run("/usr/bin/dpkg", "--configure", "-a").returncode
+        code = run("/usr/bin/dpkg", "--configure", "-a").returncode
+        if code or not apt_healthy():
+            raise ValueError("package_configuration_incomplete")
+        return run(APT, "check").returncode
     if not args.allow_metered and not unmetered():
         if args.command == "refresh-auto":
             return None
@@ -126,20 +156,19 @@ def transaction(args, policy):
     if not apt_healthy():
         raise ValueError("repair_required")
     if args.command == "apply":
-        if not meta_installed():
-            raise ValueError("kernel_meta_required")
-        backup = known_good_kernel()
-        if not backup:
-            raise ValueError("validate_running_kernel_first")
-        import bootcheck
-        bootcheck.verify_pair(Path("/"), backup)
+        check_fallback()
     if min(shutil.disk_usage(path).free for path in ("/", "/var/cache/apt")) < policy["reserve_mib"] * 1024**2:
         raise ValueError("insufficient_space")
-    code = refresh() or simulation()
+    code = refresh() or simulation(changes=changes if args.command == "apply" else None)
     if code:
         return code
     options = ["--download-only"] if args.command == "download" else []
-    return run(APT, "--no-remove", "--with-new-pkgs", *options, "upgrade").returncode
+    result = run(APT, "--no-remove", "--with-new-pkgs", *options, "upgrade")
+    if not result.returncode and args.command == "apply":
+        if not apt_healthy():
+            raise ValueError("post_upgrade_audit_failed")
+        check_fallback()
+    return result.returncode
 
 
 HISTORY = Path("/var/lib/driftlark/update-history.json")
@@ -155,13 +184,18 @@ def history():
 
 
 def recorded(args, policy):
+    changes = []
+    return record(args.command, lambda: transaction(args, policy, changes), changes)
+
+
+def record(command, operation, changes):
     import maintenance
     entries = history()[-49:]
-    event = {"command": args.command, "started": int(time.time()), "result": "started"}
+    event = {"command": command, "changes": changes, "started": int(time.time()), "result": "started"}
     entries.append(event)
     maintenance.write(HISTORY, entries)
     try:
-        code = transaction(args, policy)
+        code = operation()
         event.update(result="skipped" if code is None else "failed" if code else "ok", exitCode=code)
         return code or 0
     except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -172,16 +206,19 @@ def recorded(args, policy):
         maintenance.write(HISTORY, entries)
 
 
-def main():
-    if Path(sys.argv[0]).name == "larkrepo":
+def main(argv=None):
+    if argv is None and Path(sys.argv[0]).name in ("lark", "larkpkg"):
+        import larkpkg
+        return larkpkg.cli(sys.argv[1:], sys.modules[__name__])
+    if argv is None and Path(sys.argv[0]).name == "larkrepo":
         import repository
         return repository.cli(sys.argv[1:], run, unmetered, lock)
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("command", choices=("status", "plan", "refresh", "refresh-auto", "download",
-                                            "apply", "repair", "history", "mark-kernel-good"))
+                                            "apply", "repair", "history", "clean", "mark-kernel-good"))
     parser.add_argument("--allow-metered", action="store_true")
     parser.add_argument("--json", action="store_true", help="machine-readable plan")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.command == "history":
         print(json.dumps(history(), indent=2))
         return 0

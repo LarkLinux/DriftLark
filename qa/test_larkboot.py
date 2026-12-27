@@ -1,5 +1,7 @@
 import contextlib
 import io
+import os
+from types import SimpleNamespace
 from pathlib import Path
 import subprocess
 import shutil
@@ -108,6 +110,69 @@ class Trial(unittest.TestCase):
         self.assertEqual(set(entries.splitlines()), {"saved_entry=" + self.old, "next_entry=" + self.new})
 
 
+
+class Adoption(unittest.TestCase):
+    def setUp(self):
+        Trial.setUp(self)
+        self.active = dict(lark_candidate=NEW, lark_previous=OLD, lark_origin="before",
+                           saved_entry=self.old, next_entry="")
+        self.saved = self.enterContext(patch.object(admin, "save_environment"))
+        self.enterContext(patch.object(admin, "boot_id", return_value="after"))
+        self.enterContext(patch.object(admin.policy, "write"))
+        self.uname = self.enterContext(patch.object(os, "uname", create=True, return_value=SimpleNamespace(release=NEW)))
+        self.enterContext(patch.object(admin.bootcheck, "installed"))
+        self.enterContext(patch.object(admin, "read", side_effect=lambda cmd,*a:
+            "running" if cmd == admin.SYSTEMCTL else "installed"))
+        self.env.return_value = self.active
+
+    def test_settle_accepted(self):
+        original = Path.read_text
+        with patch.object(Path, "read_text", lambda p: NEW if p.name == "larkramfs" else original(p)):
+            self.assertEqual(admin.finish_trial()["trial"], "accepted")
+        self.assertEqual(self.saved.call_args.args[0]["saved_entry"], self.new)
+        self.commands.assert_any_call("/usr/lib/driftlark/kernel-guard", "--mark-good")
+
+    def test_unhealthy(self):
+        with patch.object(admin.bootcheck, "installed", side_effect=ValueError("bad boot")):
+            self.assertEqual(admin.finish_trial()["trial"], "rejected")
+        self.assertEqual(self.saved.call_args.args[0]["saved_entry"], self.old)
+
+    def test_reverted(self):
+        self.uname.return_value.release = OLD
+        self.assertEqual(admin.finish_trial()["trial"], "fallback")
+        self.assertEqual(self.saved.call_args.args[0]["saved_entry"], self.old)
+
+    def test_wait(self):
+        self.active.update(lark_origin="after", next_entry=self.new)
+        self.assertEqual(admin.finish_trial()["trial"], "pending")
+        self.saved.assert_not_called()
+
+    def test_cancel(self):
+        self.active["next_entry"] = self.new
+        self.assertEqual(admin.finish_trial(True)["trial"], "cancelled")
+        self.assertEqual(self.saved.call_args.args[0]["next_entry"], "")
+
+    def test_external(self):
+        self.active["next_entry"] = "other"
+        with self.assertRaises(ValueError):
+            admin.finish_trial()
+        self.saved.assert_not_called()
+
+    def test_dependency(self):
+        deps = "linux-image-amd64, linux-image-" + NEW + " (= 6.12.123-1+driftlark+signed1)"
+        self.assertEqual(admin.kernel_dependency(deps), NEW)
+        for bad in ("linux-image-amd64", deps + ", " + deps):
+            with self.assertRaises(ValueError):
+                admin.kernel_dependency(bad)
+
+    def test_marker(self):
+        listing = "init\nusr/lib/modules/" + NEW + "/kernel/fs/test.ko\n"
+        with patch.object(subprocess, "check_output", return_value=listing) as output:
+            with self.assertRaisesRegex(ValueError, "early boot"):
+                admin.bootcheck.check_initrd(self.cfg, NEW, False, require_hook=True)
+            output.return_value += "scripts/init-bottom/larkramfs\n"
+            admin.bootcheck.check_initrd(self.cfg, NEW, False, require_hook=True)
+
 class Images(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -119,6 +184,16 @@ class Images(unittest.TestCase):
         self.generate = self.enterContext(patch.object(subprocess, "run",
             side_effect=lambda args, **kw: Path(args[2]).write_bytes(b"new")))
         self.enterContext(patch.object(ram, "sync"))
+
+    def test_auto_restore(self):
+        self.verify.side_effect = [ValueError("missing init"), None, None]
+        with patch.object(ram, "publish") as publish:
+            self.assertEqual(ram.repair(self.root, NEW, True)["result"], "restored")
+            publish.assert_called_once_with(self.root, NEW, False, True, restore=True)
+
+    def test_no_rebuild(self):
+        self.assertEqual(ram.repair(self.root, NEW, False)["result"], "unchanged")
+        self.generate.assert_not_called()
 
     def test_restore(self):
         self.assertTrue(ram.publish(self.root, NEW, False, True)["backup"])

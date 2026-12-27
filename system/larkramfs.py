@@ -37,7 +37,7 @@ def publish(boot, version, live, encrypted, restore=False):
             subprocess.run(["/usr/sbin/mkinitramfs", "-o", str(candidate), version],
                            env=ENV, check=True, timeout=900)
             bootcheck.require(not candidate.is_symlink(), "unexpected initramfs link")
-            bootcheck.check_initrd(candidate, version, live, encrypted)
+            bootcheck.check_initrd(candidate, version, live, encrypted, require_hook=True)
             candidate.chmod(0o644 if live else 0o600)
             sync(candidate)
             if not live and target.exists():
@@ -57,7 +57,25 @@ def publish(boot, version, live, encrypted, restore=False):
     return {"kernel": version, "image": str(target), "backup": backup.is_file()}
 
 
-def build(version, *, live=False, restore=False):
+def repair(boot, version, encrypted):
+    """Prefer an intact local image. Only regenerate if neither copy passes."""
+    bootcheck.require(bootcheck.RELEASE.fullmatch(version), "invalid kernel version")
+    for prefix, suffix, action in (("initrd.img-", "", "unchanged"),
+                                   (".larkramfs-", ".previous", "restored")):
+        image = boot / (prefix + version + suffix)
+        bootcheck.require(not image.is_symlink(), "unsafe initramfs path")
+        try:
+            bootcheck.check_initrd(image, version, False, encrypted, require_hook=True)
+        except (ValueError, subprocess.CalledProcessError):
+            continue
+        if action == "restored":
+            publish(boot, version, False, encrypted, restore=True)
+        return {"kernel": version, "result": action}
+    subprocess.run(["/usr/lib/driftlark/kernel-guard", version], env=ENV, check=True)
+    return dict(publish(boot, version, False, encrypted), result="rebuilt")
+
+
+def build(version, *, live=False, restore=False, recover=False):
     root = Path("/")
     boot = root / "boot"
     bootcheck.require(os.geteuid() == 0 and bootcheck.RELEASE.fullmatch(version),
@@ -66,6 +84,7 @@ def build(version, *, live=False, restore=False):
     kernel = boot / ("vmlinuz-" + version)
     bootcheck.require(kernel.is_file() and not kernel.is_symlink(), "invalid kernel image")
     bootcheck.kernel_version(kernel, version)
+    bootcheck.require(os.access("/sbin/init", os.X_OK), "missing system init")
     if live:
         bootcheck.require(os.access("/usr/share/initramfs-tools/hooks/live", os.X_OK)
                           and Path("/usr/lib/driftlark/check-live-initramfs").is_file(), "requires DriftLark Live hooks")
@@ -73,16 +92,30 @@ def build(version, *, live=False, restore=False):
     else:
         bootcheck.require(os.path.ismount(boot), "mount the separate /boot partition first")
         encrypted = bootcheck.layout(root)
+        if recover:
+            return repair(boot, version, encrypted)
         if not restore:
             subprocess.run(["/usr/lib/driftlark/kernel-guard", version], env=ENV, check=True)
-    bootcheck.require(os.access("/sbin/init", os.X_OK), "missing system init")
     return publish(boot, version, live, encrypted, restore)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Internal Live image hook")
-    parser.add_argument("--live", required=True)
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--live")
+    modes.add_argument("--target", action="store_true")
     try:
-        build(parser.parse_args().live, live=True)
+        args = parser.parse_args()
+        if args.live:
+            build(args.live, live=True)
+        else:
+            bootcheck.require("boot=live" in Path("/proc/cmdline").read_text().split()
+                              and not Path("/").samefile("/proc/1/root")
+                              and not Path("/usr/share/initramfs-tools/hooks/live").exists(),
+                              "requires an installed target chroot after Live removal")
+            images = sorted(Path("/boot").glob("vmlinuz-*"))
+            bootcheck.require(images, "missing installed kernel")
+            for image in images:
+                build(image.name.removeprefix("vmlinuz-"))
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         sys.exit(f"LarkRamfs: {exc}")

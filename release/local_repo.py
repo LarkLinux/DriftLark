@@ -88,6 +88,35 @@ def publish(source):
     run("bash", SCRIPTS / "publish.sh", pool, PUBLIC, "testing", snapshot, fingerprint, KEY)
 
 
+def publish_combined(kernel_dir):
+    """Join two verified exports without changing either one or building an ISO."""
+    with tempfile.TemporaryDirectory(dir=LAB) as tmp:
+        stage = Path(tmp)
+        checksums = {}
+        for source in (HOME / "out/latest-packages", kernel_dir):
+            directory = source.resolve(strict=True)
+            require(directory.is_relative_to(HOME.resolve()), "unexpected export directory")
+            manifest = directory / "SHA256SUMS"
+            require(manifest.is_file() and not manifest.is_symlink(), "invalid export manifest")
+            lines = manifest.read_text().splitlines()
+            require(lines, "empty export")
+            for line in lines:
+                match = re.fullmatch(r"([a-f0-9]{64})  ([a-z0-9][a-z0-9._+~-]*\.deb)", line)
+                require(match and match[2] not in checksums, "unexpected or duplicate DEB")
+                digest, name = match.groups()
+                file = directory / name
+                require(file.is_file() and not file.is_symlink(), "unexpected package path")
+                shutil.copyfile(file, stage / name)
+                with (stage / name).open("rb") as stream:
+                    require(hashlib.file_digest(stream, "sha256").hexdigest() == digest,
+                            "invalid export checksum " + name)
+                checksums[name] = digest
+        for prefix in ("linux-image-", "linux-headers-", "driftlark-kernel_", "driftlark-utils_"):
+            require(sum(n.startswith(prefix) for n in checksums) == 1, "missing or duplicate " + prefix)
+        (stage / "SHA256SUMS").write_text("".join(f"{v}  {k}\n" for k, v in checksums.items()))
+        publish(stage)
+
+
 def verified_files(snapshot, scratch):
     index = snapshot / "dists/testing"
     plain = scratch / "verified"
@@ -176,7 +205,7 @@ def serve(check):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("init", "publish", "check", "serve"))
-    parser.add_argument("--from-build", choices=("packages", "iso", "full"))
+    parser.add_argument("--from-build", choices=("packages", "iso", "full", "combined", "signed"))
     args = parser.parse_args()
     if not sys.platform.startswith("linux") or os.geteuid() == 0:
         parser.error("run as the Debian builder user")
@@ -188,6 +217,8 @@ def main():
     os.environ.pop("SOURCE_DATE_EPOCH", None)
     if args.action == "init":
         initialize()
+    elif args.action == "publish" and args.from_build in ("combined", "signed"):
+        publish_combined(HOME / "out" / ("latest-signed" if args.from_build == "signed" else "latest-kernel"))
     elif args.action == "publish":
         publish(HOME / "out" / ("latest-" + args.from_build) if args.from_build else HOME / "seed")
     else:
