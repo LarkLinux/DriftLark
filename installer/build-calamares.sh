@@ -29,5 +29,17 @@ dpkg-parsechangelog --show-field Version | grep -Fx "$version"
     cat debian/changelog
 } > debian/changelog.driftlark
 mv debian/changelog.driftlark debian/changelog
+# Preserve the upstream copyright file and document our installer additions.
+cat >> debian/copyright <<'NOTICE'
+
+Files: src/modules/partition/core/DriftlarkDisks.h
+ src/modules/welcome/DriftlarkLanguageForm.h
+ src/calamares/Pages.h
+ src/calamares/DriftlarkShell.h
+Copyright: DriftLark contributors
+License: GPL-3+
+ The DriftLark additions are licensed under GNU GPL version 3 or later.
+ See /usr/share/common-licenses/GPL-3 for the full license.
+NOTICE
 dpkg-buildpackage -b -us -uc
 install -m 0644 "../calamares_${version}+driftlark2_amd64.deb" "$out/"

@@ -10,7 +10,8 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PARTS = ("CMakeLists.txt", "apps/projects", "apps/welcome/welcome.py", "artwork",
+PARTS = ("LICENSE", "LICENSES", "LICENSING.md", "BRAND.md",
+         "CMakeLists.txt", "apps/projects", "apps/welcome/welcome.py", "artwork",
          "build", "ci", "desktop/defaults", "installer", "kernel", "packaging",
          "qa", "release", "system", "docs/virtualbox.md", "docs/local-repo.md")
 ARCHIVE = "driftlark-input.tar"

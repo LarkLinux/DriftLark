@@ -16,7 +16,7 @@ SYSTEM = {
     'base': 'packaging/base.preinst packaging/base.postrm system/root/etc',
     'base-files': 'system/root/usr/lib/driftlark/os-release system/root/usr/share/driftlark',
     'release': 'release/apt',
-    'branding': ART + ' artwork/driftlark.png artwork/icon.png',
+    'branding': ART + ' BRAND.md artwork/driftlark.png artwork/icon.png',
     'defaults': 'system/root/etc/kernel/preinst.d/driftlark-boot-space',
     'security': 'system/root/etc/driftlark/firewall.nft system/bootcheck.py system/larkramfs.py system/larkramfs-init-bottom system/repository.py system/larkpkg.py system/larkresources.py system/larkdev.py system/larkcheckpoints.py release/apt/driftlark.pref.example system/maintenance.py system/updates.py system/kernel-guard.py system/root/usr/lib/systemd/system packaging/security.postinst packaging/security.prerm packaging/security.postrm',
     'firmware': 'packaging/firmware.depends',
@@ -80,7 +80,8 @@ def fingerprints(names, tools=None):
             continue
         recipe = recipes.split('    ' + name + ')\n', 1)[1].split('\n        ;;', 1)[0]
         omit = (SYSTEM['defaults'], 'system/root/etc/driftlark/firewall.nft') if name == 'base' else ()
-        result[name] = key(common, recipe, version, epoch, snapshot, sources(ALL[name], exclude=omit),
+        result[name] = key(common, recipe, version, epoch, snapshot,
+                           sources('packaging/copyright ' + ALL[name], exclude=omit),
                            tools.get('deb'), tools.get('native') if name == 'projects' else None)
     return result
 

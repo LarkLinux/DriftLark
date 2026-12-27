@@ -31,6 +31,13 @@ package() {
     local replaces_base=${5:-false}
     local root="$work/$name"
     mkdir -p -- "$root/DEBIAN"
+    local doc="$root/usr/share/doc/$name"
+    install -Dm644 "$repo/packaging/copyright" "$doc/copyright"
+    if [[ $name == driftlark-branding ]]; then
+        install -m644 "$repo/BRAND.md" "$doc/BRAND.md"
+        printf '\nBundled GRUB font notices follow.\n\n' >> "$doc/copyright"
+        cat "$repo/artwork/font-license.txt" >> "$doc/copyright"
+    fi
     {
         printf 'Package: %s\nVersion: %s\nArchitecture: %s\n' "$name" "$version" "$arch"
         printf 'Maintainer: Driftlark Linux <maintainers@driftlark.invalid>\nSection: misc\nPriority: optional\n'

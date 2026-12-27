@@ -185,4 +185,11 @@ For a pull request, keep the change focused, add a regression test under [qa/](q
 
 ## Licensing and acknowledgements
 
-DriftLark builds on Debian, the Linux kernel, KDE Plasma, GRUB, Calamares, and other upstream projects. Each component retains its own licensing terms. See the license notices in individual source files and the [font notices](artwork/font-license.txt). A repository-wide license for original DriftLark code has yet to be selected.
+| Material | Terms |
+| --- | --- |
+| Original DriftLark software, desktop, and tools | [GNU GPL v3 or later](LICENSE) |
+| LarkKernel and original kernel patches | [GNU GPL v2 only](LICENSES/GPL-2.0-only.txt) |
+| Original documentation | [CC BY-SA 4.0](LICENSES/CC-BY-SA-4.0.txt) |
+| DriftLark name and bird logos | [Brand guidelines](BRAND.md) |
+
+See [Licensing](LICENSING.md) for scope, exceptions, and source distribution requirements. DriftLark builds on Debian, Linux, KDE Plasma, GRUB, Calamares, and other upstream projects. Their code and the [bundled fonts](artwork/font-license.txt) retain their own terms.

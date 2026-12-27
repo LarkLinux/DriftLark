@@ -23,6 +23,10 @@ class Planning(unittest.TestCase):
             after = lb.plan()
         self.assertEqual({k for k in before if before[k] != after[k]}, set(expected.split()))
 
+    def test_package_licenses(self):
+        self.check_change('BRAND.md', 'branding rootfs iso')
+        self.check_change('packaging/copyright', ' '.join(lb.ALL) + ' rootfs iso')
+
     def test_grub(self):
         self.check_change('build/grub.cfg', 'grub iso')
 

@@ -1,0 +1,16 @@
+DriftLark Linux
+Source: https://github.com/LarkLinux/DriftLark
+Copyright: DriftLark contributors
+
+Original DriftLark software is free software. You may redistribute it
+and/or modify it under the terms of the GNU General Public License as
+published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version (GPL-3.0-or-later).
+
+This software is distributed without any warranty, including the
+implied warranties of merchantability or fitness for a particular
+purpose. See /usr/share/common-licenses/GPL-3 for the full license.
+
+Upstream components retain their own terms. DriftLark names and logos
+are subject to the separate brand policy at
+https://github.com/LarkLinux/DriftLark/blob/main/BRAND.md
