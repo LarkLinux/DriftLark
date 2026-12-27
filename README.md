@@ -2,26 +2,27 @@
   <img src="docs/assets/driftlark.png" width="144" alt="DriftLark">
 </p>
 <h1 align="center">DriftLark Linux</h1>
-<p align="center">Дистрибутив для розробки на ПК й ноутбуках</p>
+<p align="center">A Linux distribution for developers working on desktops and laptops</p>
 <p align="center">
   <a href="https://github.com/LarkLinux/DriftLark/actions/workflows/checks.yml"><img src="https://github.com/LarkLinux/DriftLark/actions/workflows/checks.yml/badge.svg" alt="Checks"></a>
   <img src="https://img.shields.io/badge/nightly-9-445CFF" alt="nightly9">
   <img src="https://img.shields.io/badge/amd64-UEFI-00BFD7" alt="amd64 UEFI">
 </p>
 <p align="center">
-  <a href="docs/workstation.md">Розробка та ШІ-агенти</a> ·
-  <a href="docs/virtualbox.md">Збірка</a> ·
-  <a href="qa/matrix.md">Тестування</a> ·
-  <a href="https://github.com/LarkLinux/DriftLark/issues">Повідомити про помилку</a>
+  <a href="README.uk.md">Українською</a> ·
+  <a href="#compare-two-agent-runs">Agent workspaces</a> ·
+  <a href="#check-the-source-tree">Quick start</a> ·
+  <a href="docs/virtualbox.md">Build guide</a> ·
+  <a href="https://github.com/LarkLinux/DriftLark/issues">Report a bug</a>
 </p>
 
-DriftLark побудовано на Debian 13 з KDE Plasma та Wayland. У терміналі команда `lark dev` визначає стек проєкту, перевіряє інструменти й підбирає кількість паралельних задач з урахуванням вільної пам’яті та живлення ноутбука.
+DriftLark runs on Debian 13 with KDE Plasma and Wayland. Open a project and run `lark dev` to identify the toolchain, check for missing tools, and see how many jobs to run in parallel. The recommendation accounts for available CPU cores, memory pressure, and whether your laptop is on battery power.
 
-> **Стан nightly9** — вихідний код у розробці. ISO, готові DEB і ключі підпису до репозиторію не входять. Завантаження й установку цієї версії ще потрібно перевірити на окремій машині.
+> **nightly9 is a development snapshot.** This repository contains source code. ISO images, prebuilt DEBs, and signing keys are excluded. Boot and installation tests for this snapshot are still pending.
 
-## Один коміт, два варіанти правки
+## Compare two agent runs
 
-Припустімо, ви хочете порівняти дві правки від локального ШІ-агента. У встановленій DriftLark відкрийте Git-проєкт і створіть дві сесії з одного коміту.
+Try two approaches to the same task without changing your working tree. On a DriftLark installation with the nightly9 tools, open a Git repository and create two workspaces from the same commit.
 
 ```bash
 lark dev doctor
@@ -29,7 +30,7 @@ lark agent start first
 lark agent start second
 ```
 
-Якщо у вашому коміті є сценарій `agent.py` з параметром `--strategy`, запустіть його в обох сесіях. Підставте власні команди, якщо використовуєте інший інструмент.
+The example below assumes your repository includes a local `agent.py` script that accepts a `--strategy` option. Replace the commands after `--` with your own offline tools.
 
 ```bash
 lark agent run first -- python3 agent.py --strategy small
@@ -38,11 +39,13 @@ lark agent compare first second
 lark agent diff first
 ```
 
-Сесії працюють із копіями Git HEAD без мережі. Незакомічені зміни залишаються у вашому каталозі. Перевірте коміт на наявність секретів перед запуском. Моделі й SDK встановлюєте самостійно. [Як працюють обмеження та перенесення змін](docs/workstation.md)
+Each workspace starts from Git HEAD and excludes uncommitted edits. Bubblewrap isolates the command from the network. Check the commit for secrets before starting a session. You supply the agent, model, and SDK.
 
-## Перевірка вихідного коду
+[Workspace limits and how to apply a patch](docs/workstation.md) · [Linux smoke test](qa/check-workstation.sh)
 
-На Linux з Git, Bash і Python 3.12+ можна перевірити системну логіку без запуску ВМ, компіляції ядра й створення ISO.
+## Check the source tree
+
+On Linux with Git, Bash, and Python 3.12 or later, run the offline checks without starting a VM, compiling the kernel, or building an ISO.
 
 ```bash
 git clone https://github.com/LarkLinux/DriftLark.git
@@ -52,21 +55,21 @@ bash qa/identity.sh
 python3 -B build/vbox_kit.py pack
 ```
 
-Остання команда готує архів вихідних файлів і контрольні суми в `out/virtualbox/`. Для повної збірки підготуйте [Debian 13 amd64 у VirtualBox](docs/virtualbox.md). Якщо збираєте образ безпосередньо на Debian, дивіться [інструкцію для Live ISO](docs/live-build.md).
+The last command writes a source archive and checksums to `out/virtualbox/`. For a full build, follow the [Debian 13 amd64 VirtualBox guide](docs/virtualbox.md) or the [Live ISO instructions](docs/live-build.md) for a dedicated Debian host. Detailed guides are currently in Ukrainian or Russian.
 
-## Як влаштована система
+## System components
 
-| Компонент | Що можна зробити |
+| Component | What it does |
 | --- | --- |
-| [LarkBuild](build/larkbuild.py) | Порівняти вхідні файли з попередньою збіркою й повторно використати кеш. |
-| [LarkBoot і LarkRamfs](docs/larkboot.md) | Перевірити initramfs та випробувати нове ядро, зберігши резервне. |
-| [LarkPkg і LarkUpdate](docs/larkpkg.md) | Переглянути план змін пакетів і працювати з підписаними каналами APT. |
-| [LarkRepo](docs/local-repo.md) | Підготувати локальний канал testing у збирачі. |
-| [LarkDoctor і LarkRecovery](docs/system.md) | Зібрати діагностику й перевірити стан системи перед відновленням. |
-| [Calamares](installer/) | Простежити шлях від вибору диска до налаштування встановленої системи. |
+| [LarkBuild](build/larkbuild.py) | Compares build inputs and reuses cached outputs for unchanged components. |
+| [LarkBoot and LarkRamfs](docs/larkboot.md) | Verify the initramfs and stage a trial boot while keeping a fallback kernel available. |
+| [LarkPkg and LarkUpdate](docs/larkpkg.md) | Preview package changes and manage updates from signed APT channels. |
+| [LarkRepo](docs/local-repo.md) | Sets up a local testing channel on the build machine. |
+| [LarkDoctor and LarkRecovery](docs/system.md) | Collect diagnostics and check system state before recovery. |
+| [Calamares integration](installer/) | Handles disk selection and configures the installed system. |
 
-## Участь у розробці
+## Contributing
 
-У звіті про помилку вкажіть коміт, обладнання або параметри ВМ, кроки відтворення й фактичний результат. Перед публікацією журналів приберіть токени, особисті дані та ключі.
+When reporting a bug, include the commit, hardware or VM configuration, steps to reproduce, and what happened. Remove tokens, personal data, and keys from logs before sharing them.
 
-Для змін системних компонентів додайте тест у [qa/](qa/). Для змін завантажувача чи встановлювача вкажіть, які [сценарії у ВМ](qa/README.md) перевірили. Інтерфейси між оболонкою та системою описано в [контракті GUI](docs/gui-contract.md).
+For system changes, add a regression test in [qa/](qa/). For bootloader or installer changes, list the [VM scenarios](qa/README.md) you tested against the [acceptance matrix](qa/matrix.md). The [desktop integration guide](docs/gui-contract.md) covers how the shell talks to system components.
