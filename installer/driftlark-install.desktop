@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Install Driftlark Linux
+Name[uk]=Встановити Driftlark Linux
+Name[ru]=Установить Driftlark Linux
+Exec=/usr/bin/driftlark-install
+Icon=driftlark
+Categories=System;
+Terminal=false

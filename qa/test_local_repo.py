@@ -18,6 +18,7 @@ class LocalRepoTests(unittest.TestCase):
             payload = Path(tmp) / "public"
             payload.write_bytes(b"test")
             handler = lab.handler({"pool/pkg.deb": payload})
+            self.assertEqual(handler.protocol_version, "HTTP/1.1")
             req = object.__new__(handler)
             req.wfile = io.BytesIO()
             req.command = "GET"
@@ -45,7 +46,9 @@ class LocalRepoTests(unittest.TestCase):
             self.assertNotIn("Trusted:", source)
             self.assertIn("Acquire::https::Verify-Peer=true", run.call_args.args)
             self.assertIn("Acquire::https::Verify-Host=true", run.call_args.args)
-            self.assertIn("Dir::Etc::sourceparts=-", run.call_args.args)
+            self.assertIn(f"Dir::Etc::sourceparts={root / 'empty'}/", run.call_args.args)
+            self.assertIn(f"Dir::Etc::preferencesparts={root / 'empty'}/", run.call_args.args)
+            self.assertEqual(list((root / "empty").iterdir()), [])
             self.assertEqual(run.call_args.kwargs["env"]["APT_CONFIG"], str(root / "apt.conf"))
 
     def test_tampered_seed(self):

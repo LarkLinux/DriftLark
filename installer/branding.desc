@@ -1,0 +1,20 @@
+---
+componentName: driftlark
+windowExpanding: fullscreen
+sidebar: none
+navigation: widget
+strings:
+  productName: "${NAME}"
+  shortProductName: Driftlark
+  version: "${VERSION}"
+  shortVersion: "${VERSION_ID}"
+  versionedName: "${PRETTY_NAME}"
+  shortVersionedName: "Driftlark ${VERSION_ID}"
+  bootloaderEntryName: Driftlark Linux
+images:
+  productIcon: driftlark.png
+  productLogo: driftlark.png
+slideshow: []
+style: {}
+uploadServer:
+  type: none

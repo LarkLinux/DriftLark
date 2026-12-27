@@ -134,6 +134,19 @@ def verified_files(snapshot, scratch):
 
 def handler(files):
     class Handler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        timeout = 30
+
+        def finish(self):
+            super().finish()
+            # Send TLS close_notify before socketserver shuts down the socket.
+            if isinstance(self.connection, ssl.SSLSocket):
+                self.connection.settimeout(2)
+                try:
+                    self.connection.unwrap().close()
+                except OSError:
+                    pass
+
         def do_GET(self):
             path = unquote(urlsplit(self.path).path)
             file = files.get(path.removeprefix("/channels/testing/"))
@@ -160,12 +173,14 @@ def apt_check(scratch, records):
     (scratch / "archives/partial").mkdir(parents=True)
     (scratch / "status").touch()
     config = scratch / "apt.conf"
-    config.write_text('Dir::Etc::Parts "-";\nDir::Etc::main "-";\n')
+    empty = scratch / "empty"
+    empty.mkdir()
+    config.write_text(f'Dir::Etc::Parts "{empty}/";\nDir::Etc::main "/dev/null";\n')
     env = {**os.environ, "APT_CONFIG": str(config)}
-    opts = ["Dir::Etc::sourcelist=" + str(source), "Dir::Etc::sourceparts=-",
+    opts = ["Dir::Etc::sourcelist=" + str(source), f"Dir::Etc::sourceparts={empty}/",
             f"Dir::State::lists={scratch}/lists/", f"Dir::State::status={scratch}/status",
             f"Dir::Cache::archives={scratch}/archives/", "Dir::Cache::pkgcache=", "Dir::Cache::srcpkgcache=",
-            "Dir::Etc::preferences=-", "Dir::Etc::preferencesparts=-",
+            "Dir::Etc::preferences=/dev/null", f"Dir::Etc::preferencesparts={empty}/",
             "Acquire::https::Proxy=DIRECT", "Acquire::https::CAInfo=" + str(CERT),
             "Acquire::https::Verify-Peer=true", "Acquire::https::Verify-Host=true",
             "Acquire::AllowInsecureRepositories=false", "APT::Update::Error-Mode=any"]

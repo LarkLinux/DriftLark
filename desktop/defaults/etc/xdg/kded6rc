@@ -1,0 +1,5 @@
+[Module-plasma-welcome]
+autoload=false
+
+[Module-kded_plasma-welcome]
+autoload=false

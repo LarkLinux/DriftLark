@@ -2,6 +2,7 @@
 # Run only in the dedicated Debian builder as the non-root build user.
 set -euo pipefail
 umask 022
+export PATH="$PATH:/usr/sbin:/sbin"
 export LC_ALL=C PYTHONDONTWRITEBYTECODE=1
 repo=$(cd -- "$(dirname -- "$0")/.." && pwd -P)
 cd "$repo"
@@ -76,7 +77,11 @@ audit=$(dpkg --audit)
 [[ -z $audit ]] || { echo "$audit" >&2; exit 1; }
 apt-cache showsrc calamares | grep -Fx 'Version: 3.3.14-1' >/dev/null
 grub-script-check build/grub.cfg
-sudo nft --check -f system/root/etc/driftlark/firewall.nft
+if unshare --user --map-root-user --net true 2>/dev/null; then
+    unshare --user --map-root-user --net nft --check -f system/root/etc/driftlark/firewall.nft
+else
+    sudo nft --check -f system/root/etc/driftlark/firewall.nft
+fi
 bash build/larktest.sh offline
 python3 -B build/larkbuild.py plan
 if [[ $action == check || $action == prepare ]]; then

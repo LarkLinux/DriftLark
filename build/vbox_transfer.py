@@ -11,13 +11,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from vbox_kit import ARCHIVE, ROOT, bundle
 
 OUT = ROOT / "out/virtualbox"
-DEST = "debian@127.0.0.1"
+DEST = "larkbuild@127.0.0.1"
 GUEST = "larkbuild"
 
 
 def transfer(tool, *args):
     port = "-p" if tool == "ssh" else "-P"
-    subprocess.run([tool, port, "42223", "-o", "StrictHostKeyChecking=ask", "-o",
+    key = Path.home() / ".ssh" / "driftlark_build"
+    identity = ["-i", str(key), "-o", "IdentitiesOnly=yes"] if key.is_file() else []
+    subprocess.run([tool, *identity, port, "42223", "-o", "StrictHostKeyChecking=ask", "-o",
                     "HostKeyAlgorithms=ssh-ed25519", "-o", "ConnectTimeout=10", *args],
                    cwd=OUT, check=True)
 

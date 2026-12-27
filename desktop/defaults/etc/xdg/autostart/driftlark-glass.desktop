@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Driftlark Glass
+Exec=env QT_QPA_PLATFORM=xcb /usr/bin/python3 -B /usr/share/driftlark/glass/main.py
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2
+StartupNotify=false

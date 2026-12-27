@@ -1,0 +1,47 @@
+title-text: ""
+desktop-image: "wing.png"
+desktop-color: "#030714"
+terminal-font: "Unifont Regular 16"
+
++ image {
+    left = 9%
+    top = 10%
+    width = 80
+    height = 80
+    file = "bird.png"
+}
+
++ label {
+    left = 9%+94
+    top = 10%+30
+    font = "DejaVu Sans Regular 26"
+    text = "Driftlark Linux"
+    color = "#edf7ff"
+}
+
++ boot_menu {
+    left = 9%
+    top = 35%
+    width = 82%
+    height = 46%
+    item_font = "DejaVu Sans Regular 18"
+    selected_item_font = "DejaVu Sans Regular 18"
+    item_color = "#dde9ff"
+    selected_item_color = "#5df4ff"
+    item_height = 30
+    item_spacing = 5
+    item_padding = 0
+    icon_width = 0
+    icon_height = 0
+    item_icon_space = 0
+    scrollbar = false
+}
+
++ label {
+    id = "__timeout__"
+    left = 9%
+    top = 86%
+    color = "#b0c9e2"
+    font = "DejaVu Sans Regular 18"
+    text = "Starting in %d s"
+}

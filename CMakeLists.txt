@@ -1,0 +1,16 @@
+cmake_minimum_required(VERSION 3.22)
+project(Driftlark VERSION 0.1.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Core)
+include(CTest)
+add_subdirectory(apps/projects)
+if(BUILD_TESTING)
+    find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
+    add_executable(installer-ui-test qa/installer-ui.cpp)
+    target_link_libraries(installer-ui-test PRIVATE Qt6::Widgets)
+    add_test(NAME installer-ui COMMAND installer-ui-test "${CMAKE_CURRENT_BINARY_DIR}")
+    set_tests_properties(installer-ui PROPERTIES
+        WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endif()

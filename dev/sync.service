@@ -1,0 +1,14 @@
+[Unit]
+Description=Driftlark Dev workspace
+After=local-fs.target systemd-udev-trigger.service
+Before=display-manager.service systemd-user-sessions.service
+[Service]
+Type=exec
+ExecStartPre=/bin/sh -ec 'id driftdev || useradd -m -s /bin/bash -c "Driftlark Dev" -G audio,video,plugdev driftdev'
+ExecStart=/usr/bin/python3 -u /usr/local/lib/driftdev/agent.py
+Restart=always
+RestartSec=3
+StandardOutput=journal+console
+StandardError=journal+console
+[Install]
+WantedBy=multi-user.target

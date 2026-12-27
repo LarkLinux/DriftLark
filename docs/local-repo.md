@@ -1,16 +1,16 @@
 # Локальний канал testing для VirtualBox
 
-У комплекті є дев’ять готових пакетів nightly7 та індекси APT. Архів larkrepo-seed.tar ще не підписаний. У ньому попередня версія LarkFetch. Нову можна переглянути з вихідного коду без встановлення.
+Спочатку зберіть системні DEB. Готові пакети до репозиторію не входять.
 
 ## Передавання
 
 Після [налаштування Debian 13 amd64](virtualbox.md) звірте відбиток ключа SSH з консоллю ВМ. У PowerShell з кореня проєкту виконайте
 
 ```powershell
-$python = '.\out\iso-builder\python\python.exe'
+$python = 'python'
 & $python -B build\vbox_transfer.py send
 & $python -B build\vbox_transfer.py seed
-ssh -t -p 42223 debian@127.0.0.1
+ssh -t -i "$HOME/.ssh/driftlark_build" -p 42223 larkbuild@127.0.0.1
 ```
 
 Команда send передає вихідні файли, seed бере DEB з out/larkcore-build/system-debs. Обидві перевіряють SHA-256 у гостьовій системі.
@@ -24,7 +24,7 @@ sudo apt-get update
 sudo apt-get install python3 apt-utils dpkg gnupg gpgv openssl pinentry-curses
 ```
 
-Далі працюйте від імені debian без sudo. Під час init задайте пароль тестового ключа.
+Далі працюйте від імені larkbuild без sudo. Під час init задайте пароль тестового ключа.
 
 ```bash
 cd ~/larkbuild/current

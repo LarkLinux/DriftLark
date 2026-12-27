@@ -1,0 +1,12 @@
+[Daemon]
+Autolock=true
+LockOnResume=true
+RequirePassword=true
+LockGrace=0
+Timeout=10
+
+[Greeter]
+WallpaperPlugin=org.kde.image
+
+[Greeter][Wallpaper][org.kde.image][General]
+Image=file:///usr/share/wallpapers/Driftlark/contents/images/1672x941.png
