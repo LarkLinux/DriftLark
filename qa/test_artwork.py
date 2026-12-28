@@ -49,3 +49,40 @@ class ArtworkTests(unittest.TestCase):
             self.assertIn(wallpaper, path.read_text(), path)
         session = DESKTOP / "usr/share/driftlark/wayland-sessions/plasma.desktop"
         self.assertIn("TryExec=/usr/bin/startplasma-wayland", session.read_text())
+
+    def test_glass_access_layers(self):
+        share = DESKTOP / "usr/share"
+        login = share / "sddm/themes/driftlark"
+        lock = share / "plasma/wallpapers/org.driftlark.lock"
+        config = (DESKTOP / "etc/sddm.conf.d/70-driftlark.conf").read_text()
+        self.assertIn("Current=" + login.name, config)
+        self.assertIn("sddm-theme-breeze", (ROOT / "packaging/desktop.depends").read_text().splitlines())
+        self.assertIn("Native.Main", (login / "Main.qml").read_text())
+        policy = (DESKTOP / "etc/xdg/kscreenlockerrc").read_text()
+        for setting in ("LockOnResume=true", "RequirePassword=true", "LockGrace=0",
+                        "WallpaperPlugin=" + lock.name):
+            self.assertIn(setting, policy)
+        self.assertEqual(json.loads((lock / "metadata.json").read_text())["KPlugin"]["Id"], lock.name)
+        for path in (login / "Main.qml", lock / "contents/ui/main.qml"):
+            source = path.read_text()
+            directory = re.search(r'import "([^"]+)" as Glass', source)[1]
+            self.assertEqual((path.parent / directory).resolve(), (share / "driftlark/access").resolve())
+            self.assertTrue((path.parent / directory / "Frame.qml").is_file())
+
+    def test_glass_application_defaults(self):
+        share = DESKTOP / "usr/share"
+        config = DESKTOP / "etc/xdg"
+        kwin = (config / "kwinrc").read_text()
+        name = re.search(r"^theme=(.+)$", kwin, re.M)[1]
+        decor = share / "kwin/decorations" / name
+        self.assertEqual(json.loads((decor / "metadata.json").read_text())["KPlugin"]["Id"], name)
+        self.assertIn("ButtonsOnLeft=XIA", kwin)
+        self.assertIn("decoration.installTitleItem", (decor / "contents/ui/main.qml").read_text())
+        scheme = re.search(r"^ColorScheme=(.+)$", (config / "kdeglobals").read_text(), re.M)[1]
+        colors = (share / "color-schemes" / (scheme + ".colors")).read_text()
+        self.assertIn(colors[colors.index("[Colors:Window]"):], (config / "kdeglobals").read_text())
+        for version in ("gtk-3.0", "gtk-4.0"):
+            settings = (config / version / "settings.ini").read_text()
+            self.assertIn("gtk-theme-name=" + scheme, settings)
+            self.assertIn("gtk-decoration-layout=close,minimize,maximize:", settings)
+            self.assertIn("Breeze-Dark/" + version, (share / "themes" / scheme / version / "gtk.css").read_text())

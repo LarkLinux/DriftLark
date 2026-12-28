@@ -1,6 +1,10 @@
 driftlark-base
 driftlark-projects
 sddm
+sddm-theme-breeze
+breeze-gtk-theme
+kde-style-breeze
+plasma-integration
 plasma-desktop
 plasma-workspace
 kwin-wayland

@@ -1,0 +1,5 @@
+[org.kde.kdecoration2]
+library=org.kde.kwin.aurorae
+theme=org.driftlark.glass
+ButtonsOnLeft=XIA
+ButtonsOnRight=

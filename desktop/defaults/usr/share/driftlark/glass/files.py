@@ -1,6 +1,6 @@
 """Home and directory browser using actual XDG paths and native file operations."""
 import shutil
-from PyQt6.QtWidgets import QListWidget,QListWidgetItem,QListView,QInputDialog
+from PyQt6.QtWidgets import QListWidget,QListWidgetItem,QListView
 from PyQt6.QtCore import QFileSystemWatcher,QStandardPaths,QFile,QMimeData
 from PyQt6.QtWidgets import QFileIconProvider
 from PyQt6.QtCore import QFileInfo
@@ -236,7 +236,7 @@ class Files(Window):
         menu.addAction('Открыть в Dolphin',lambda:spawn('dolphin',str(self.folder)))
         menu.exec(self.items.mapToGlobal(pos))
     def trash(self,path):
-        if QMessageBox.question(self,'Корзина','Переместить в корзину?\n'+path)==QMessageBox.StandardButton.Yes:
+        if Sheet.confirm_trash(self,path):
             if not QFile.moveToTrash(path)[0]:
                 self.status.setText('Не удалось переместить в корзину')
     def mkdir(self):
@@ -248,8 +248,8 @@ class Files(Window):
         if it:
             self.edit(Path(it.toolTip()))
     def edit(self,old):
-        name,ok=QInputDialog.getText(self,'Переименовать' if old else 'Новая папка','Имя',text=old.name if old else '')
-        if not ok or not name or '/' in name or name in ('.','..'):
+        name=Sheet.file_name(self,old)
+        if not name or '/' in name or name in ('.','..'):
             return
         new=(old.parent if old else self.folder)/name
         try:

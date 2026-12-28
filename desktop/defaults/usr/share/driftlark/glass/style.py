@@ -4,7 +4,7 @@ import functools, os, subprocess
 from PyQt6.QtCore import QPropertyAnimation, QEasingCurve, Qt, QSettings, QSize, QRectF, QPoint, QTimer, QUrl
 from PyQt6.QtGui import (QPainter,QPainterPath,QColor,QPen,QLinearGradient,QPixmap,
                          QIcon,QRegion,QDesktopServices,QImage,QShortcut,QKeySequence)
-from PyQt6.QtWidgets import (QApplication,QWidget,QLabel,QPushButton,QToolButton,
+from PyQt6.QtWidgets import (QDialog,QDialogButtonBox,QApplication,QWidget,QLabel,QPushButton,QToolButton,
     QHBoxLayout,QVBoxLayout,QGridLayout,QLineEdit,QScrollArea,QFrame,QSizePolicy,
     QSlider,QMessageBox,QCheckBox,QButtonGroup,QStackedWidget,QSizeGrip,QMenu)
 
@@ -97,7 +97,16 @@ def update_style():
         QCheckBox::indicator {width:38px;height:19px;border-radius:10px;background:rgba(TINT,75);border:1px solid rgba(TINT,120)}
         QCheckBox::indicator:checked {background:ACC}
         QMenu,QMessageBox,QInputDialog{background:MENU}
-        QMenu::item{padding:7px 18px}
+        QMenu {padding:5px;border:1px solid rgba(TINT,95)}
+        QMenu::separator {height:1px;background:rgba(TINT,65);margin:4px 9px}
+        QMessageBox QLabel,QInputDialog QLabel {padding:6px;font-size:15px}
+        QDialogButtonBox QPushButton {background:rgba(TINT,35);border:1px solid rgba(TINT,75);
+            min-width:82px;padding:7px 14px;border-radius:15px}
+        QDialogButtonBox QPushButton:hover {background:rgba(TINT,62)}
+        QDialogButtonBox QPushButton:default {background:ACC;color:#071528}
+        QDialogButtonBox QPushButton:focus {border:2px solid FG}
+        QInputDialog QLineEdit {min-width:255px}
+        QMenu::item{padding:7px 18px;border-radius:7px}
         QMenu::item:selected{background:FILL}
         QToolTip{background:MENU;color:FG}
     '''.replace('FG',fg).replace('TINT',tint).replace('ACC',accent).replace('FILL',fill.name(QColor.NameFormat.HexArgb)).replace('MENU','#e2efff' if light else '#0f213e'))
@@ -208,6 +217,121 @@ class Surface(QWidget):
         self.raise_()
         self.activateWindow()
 
+class Sheet(QDialog):
+    """Modal native sheet. No global grabs and no authentication handling."""
+    def __init__(self,parent,title,description,action,destructive=False):
+        super().__init__(parent,flag.Dialog|flag.FramelessWindowHint)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setWindowTitle(title)
+        self.setAccessibleName(title)
+        self.setFixedWidth(min(420,self.screen().availableGeometry().width()-24))
+        self.radius=22
+        content=box(self,m=22,g=14)
+        head=box(h=True)
+        image=QLabel()
+        image.setPixmap(parent.windowIcon().pixmap(34,34))
+        head.addWidget(image)
+        head.addWidget(label(title,18,True),1)
+        content.addLayout(head)
+        body=label(description)
+        body.setWordWrap(True)
+        body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        content.addWidget(body)
+        self.input=QLineEdit()
+        self.input.setAccessibleName(description)
+        self.input.setVisible(not destructive)
+        content.addWidget(self.input)
+        buttons=QDialogButtonBox()
+        cancel=buttons.addButton('Отмена',QDialogButtonBox.ButtonRole.RejectRole)
+        self.submit=buttons.addButton(action,QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.rejected.connect(self.reject)
+        buttons.accepted.connect(self.accept)
+        content.addWidget(buttons)
+        if destructive:
+            self.submit.setStyleSheet('QPushButton {background:#9c3144;color:white}')
+            self.submit.setAutoDefault(False)
+            cancel.setDefault(True)
+            cancel.setFocus()
+        else:
+            self.submit.setDefault(True)
+            self.submit.setEnabled(False)
+            self.input.textChanged.connect(lambda name:self.submit.setEnabled(
+                bool(name.strip()) and name not in ('.','..') and '/' not in name))
+            self.input.setFocus()
+    def paintEvent(self,event):
+        Surface.paintEvent(self,event)
+    def mousePressEvent(self,event):
+        if event.button()==Qt.MouseButton.LeftButton:
+            self.windowHandle().startSystemMove()
+
+    @classmethod
+    def file_name(cls,parent,old):
+        dlg=cls(parent,'Переименовать' if old else 'Новая папка','Имя',
+                'Переименовать' if old else 'Создать')
+        if old:
+            dlg.input.setText(old.name)
+            dlg.input.selectAll()
+        try:
+            return dlg.input.text() if dlg.exec()==QDialog.DialogCode.Accepted else None
+        finally:
+            dlg.deleteLater()
+
+    @classmethod
+    def confirm_trash(cls,parent,path):
+        dlg=cls(parent,'Переместить в корзину?',str(path),'В корзину',True)
+        try:
+            return dlg.exec()==QDialog.DialogCode.Accepted
+        finally:
+            dlg.deleteLater()
+
+class WindowAction(QPushButton):
+    """The whole cell is clickable, including the space around the disc."""
+    def __init__(self,glyph,color,tip,action):
+        super().__init__()
+        self.glyph=glyph
+        self.color=QColor(color)
+        self.setFixedSize(30,32)
+        self.setObjectName('windowAction')
+        self.setAccessibleName(tip)
+        self.setToolTip(tip)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.clicked.connect(lambda checked=False:action())
+
+    def paintEvent(self,event):
+        p=QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.translate(self.width()/2,self.height()/2)
+        hot=self.underMouse() or self.hasFocus() or self.isDown()
+        c=self.color if self.window().isActiveWindow() or hot else QColor('#97a6ba')
+        if self.isDown():
+            c=c.darker(120)
+        p.setPen(QPen(c.darker(115),.8))
+        p.setBrush(c)
+        p.drawEllipse(QRectF(-8,-8,16,16))
+        if self.hasFocus():
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(fg),1.5))
+            p.drawEllipse(QRectF(-11,-11,22,22))
+        if hot:
+            ink=QColor('#30212a')
+            p.setPen(QPen(ink,1.6,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap))
+            if self.glyph=='×':
+                p.drawLine(-3,-3,3,3)
+                p.drawLine(-3,3,3,-3)
+            elif self.glyph=='−':
+                p.drawLine(-4,0,4,0)
+            else:
+                if self.window().isMaximized() or self.window().geometry()==getattr(self.window(),'expandedRect',None):
+                    p.rotate(90)
+                for _ in range(2):
+                    arrow=QPainterPath()
+                    arrow.moveTo(-4,-4)
+                    arrow.lineTo(2,-4)
+                    arrow.lineTo(-4,2)
+                    p.fillPath(arrow,ink)
+                    p.rotate(180)
+        p.end()
+
 class Window(Surface):
     def __init__(self,title,icon):
         super().__init__(title)
@@ -222,19 +346,11 @@ class Window(Surface):
         logo.setPixmap(icon.pixmap(36,36))
         top.addWidget(logo)
         top.addWidget(label(title,18,True),1)
-        controls=box(h=True,g=1)
+        controls=box(h=True,g=0)
         for glyph,color,tip,act in [('×','#ff766e','Закрыть',self.close),
                                     ('−','#ffc657','Свернуть',self.showMinimized),
                                     ('+','#50dc92','Развернуть',self.maximize)]:
-            button=btn(glyph,act,tip)
-            button.setFixedSize(26,26)
-            button.setObjectName('windowAction')
-            button.setStyleSheet(f'''
-                QPushButton#windowAction {{background:{color};margin:5px;padding:0;
-                    border-radius:8px;color:#152037;font-size:13px;font-weight:bold}}
-                QPushButton#windowAction:hover,QPushButton#windowAction:focus {{
-                    margin:3px;border-radius:10px;border:1px solid white}}
-            ''')
+            button=WindowAction(glyph,color,tip,act)
             controls.addWidget(button)
         controls.addStretch()
         self.nav.addLayout(controls)

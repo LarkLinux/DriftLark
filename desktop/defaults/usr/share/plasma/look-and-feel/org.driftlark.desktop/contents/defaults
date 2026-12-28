@@ -2,7 +2,7 @@
 widgetStyle=Breeze
 
 [kdeglobals][General]
-ColorScheme=BreezeDark
+ColorScheme=DriftLarkGlass
 
 [kdeglobals][Icons]
 Theme=breeze-dark
@@ -15,3 +15,9 @@ Image=Driftlark
 
 [KSplash]
 Theme=org.driftlark.desktop
+
+[kwinrc][org.kde.kdecoration2]
+library=org.kde.kwin.aurorae
+theme=org.driftlark.glass
+ButtonsOnLeft=XIA
+ButtonsOnRight=

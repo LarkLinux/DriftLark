@@ -1,0 +1,8 @@
+{
+    "KPackageStructure": "KWin/Decoration",
+    "KPlugin": {
+        "Id": "org.driftlark.glass",
+        "Name": "DriftLark Glass",
+        "Version": "1.0"
+    }
+}

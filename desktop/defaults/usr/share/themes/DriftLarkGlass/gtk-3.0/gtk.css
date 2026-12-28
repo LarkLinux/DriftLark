@@ -1,0 +1,45 @@
+@import url("../../Breeze-Dark/gtk-3.0/gtk.css");
+
+@define-color theme_bg_color #111e34;
+@define-color theme_fg_color #f1f6ff;
+@define-color theme_base_color #0c172a;
+@define-color theme_text_color #f1f6ff;
+@define-color theme_selected_bg_color #20699d;
+@define-color theme_selected_fg_color #ffffff;
+
+window.background, dialog.background { background-color: #111e34; color: #f1f6ff; }
+headerbar, .titlebar {
+    background-image: linear-gradient(to bottom, #243e62, #192c49);
+    color: #f1f6ff;
+    border-bottom: 1px solid #395171;
+}
+headerbar:backdrop { background-image: none; background-color: #162740; }
+entry, searchentry { border-radius: 11px; }
+entry:focus, button:focus { outline-color: #65deff; }
+button.suggested-action {
+    border-radius: 14px;
+    background-image: linear-gradient(to right, #84baff, #63ecff);
+    color: #06152c;
+}
+button.suggested-action:disabled { background-image: none; color: #acbcd0; }
+headerbar button.titlebutton, windowcontrols button {
+    min-width: 24px;
+    min-height: 26px;
+    padding: 2px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+}
+headerbar button.titlebutton.close image, headerbar button.titlebutton.minimize image, headerbar button.titlebutton.maximize image,
+windowcontrols button.close image, windowcontrols button.minimize image, windowcontrols button.maximize image {
+    min-width: 16px;
+    min-height: 16px;
+    padding: 0;
+    border-radius: 50%;
+    color: transparent;
+}
+headerbar button.close image, windowcontrols button.close image { background-color: #ff766e; }
+headerbar button.minimize image, windowcontrols button.minimize image { background-color: #ffc657; }
+headerbar button.maximize image, windowcontrols button.maximize image { background-color: #50dc92; }
+headerbar button.titlebutton:hover image, headerbar button.titlebutton:focus image,
+windowcontrols button:hover image, windowcontrols button:focus image { color: #211c25; }

@@ -2,7 +2,8 @@
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from PyQt6.QtWidgets import QInputDialog,QPushButton,QApplication
+from PyQt6.QtWidgets import QPushButton,QApplication
+from style import Sheet,QTimer
 from files import Files
 from appearance import Settings
 
@@ -15,11 +16,22 @@ def run():
         QApplication.processEvents()
         assert view.empty.isVisible()
         assert len(view.findChildren(QPushButton,'windowAction'))==3
-        with patch.object(QInputDialog,'getText',return_value=('Test',True)):
+        buttons=view.findChildren(QPushButton,'windowAction')
+        assert all(b.width()>=30 and b.height()>=30 for b in buttons)
+        sheet=Sheet(view,'Test','Name','Create')
+        for value in ('','..','a/b','   '):
+            sheet.input.setText(value)
+            assert not sheet.submit.isEnabled()
+        sheet.input.setText('OK')
+        assert sheet.submit.isEnabled()
+        sheet.deleteLater()
+        QTimer.singleShot(0,lambda:QApplication.activeModalWidget().reject())
+        assert not Sheet.confirm_trash(view,'test')
+        with patch.object(Sheet,'file_name',return_value='Test'):
             view.mkdir()
         assert (root/'Test').is_dir()
         view.items.setCurrentRow(0)
-        with patch.object(QInputDialog,'getText',return_value=('Renamed',True)):
+        with patch.object(Sheet,'file_name',return_value='Renamed'):
             view.rename()
         assert (root/'Renamed').is_dir() and view.items.count()==1
         view.query.setText('unrelated')
