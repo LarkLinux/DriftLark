@@ -32,6 +32,8 @@ class Settings(Window):
         self.tools.addWidget(self.heading)
         search=QLineEdit()
         search.setPlaceholderText('Поиск')
+        search.setClearButtonEnabled(True)
+        QShortcut(QKeySequence('Ctrl+F'),self,activated=search.setFocus)
         self.nav.addWidget(search)
         self.group=QButtonGroup(self)
         links=[]
@@ -55,17 +57,29 @@ class Settings(Window):
         v.addLayout(themes)
         self.themes=QButtonGroup(self)
         for key,text in [('light','Светлое'),('dark','Тёмное'),('auto','Авто')]:
-            pm=QPixmap(str(WALL)).scaled(180,104)
+            pm=QPixmap(180,104)
+            pm.fill(Qt.GlobalColor.transparent)
             painter=QPainter(pm)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+            clip=QPainterPath()
+            clip.addRoundedRect(QRectF(pm.rect()),10,10)
+            painter.setClipPath(clip)
+            painter.drawPixmap(pm.rect(),QPixmap(str(WALL)))
             for i in range(2):
-                color='#daeaff' if key=='light' or key=='auto' and not i else '#1b2948'
-                painter.setBrush(QColor(color))
-                painter.drawRoundedRect(32+i*56,18,59,68,6,6)
-                painter.setBrush(QColor('#7197c4'))
-                for j in range(3):
-                    painter.drawRoundedRect(42+i*56,36+j*12,34,4,2,2)
+                day=key=='light' or key=='auto' and not i
+                x,y=22+45*i,14+13*i
+                painter.setPen(QPen(QColor(195,226,255,152),1))
+                painter.setBrush(QColor('#efedf6ff' if day else '#ed192b4c'))
+                painter.drawRoundedRect(x,y,92,63,8,8)
+                painter.setPen(Qt.PenStyle.NoPen)
+                for j,col in enumerate(('#ff766e','#ffc657','#50dc92')):
+                    painter.setBrush(QColor(col))
+                    painter.drawEllipse(x+7+j*6,y+6,4,4)
+                for j in range(4):
+                    painter.setBrush(QColor('#2cb3f7' if not j else '#809bbe'))
+                    painter.drawRoundedRect(x+7,y+18+j*10,21,4,2,2)
+                painter.drawPixmap(x+36,y+12,46,46,icon('files').pixmap(46,46))
             painter.end()
             w=QToolButton()
             w.setIcon(QIcon(pm))
@@ -105,6 +119,8 @@ class Settings(Window):
         bar.valueChanged.connect(lambda x:(value.setText(str(x)+' %'),self.change('opacity',x)))
         for key,name,default in [('blur','Размытие фона',True),('reduced','Уменьшить движение',False)]:
             row(name).addWidget(Switch(name,pref.value(key,default,type=bool),lambda val,k=key:self.change(k,val)))
+        row('Док снизу').addWidget(Switch('Док снизу',pref.value('dockBottom',False,type=bool),
+                                           lambda val:self.change('dockBottom',val)))
         v.addStretch()
         self.fit()
     def page(self,key,name):
@@ -175,10 +191,14 @@ class Settings(Window):
         super().fit()
         self.resize(min(self.width(),980),min(self.height(),584))
         s=QApplication.primaryScreen().availableGeometry()
-        self.move(s.x()+(s.width()-self.width()+62)//2,s.y()+(s.height()-self.height()+38)//2)
+        bottom=pref.value('dockBottom',False,type=bool)
+        self.move(s.x()+(s.width()-self.width()+(0 if bottom else 62))//2,
+                  s.y()+(s.height()-self.height()+(-18 if bottom else 38))//2)
     def change(self,key,value):
         pref.setValue(key,value)
-        if key in ('opacity','blur','reduced'):
+        if key=='dockBottom' and self.desktop:
+            self.desktop.layout()
+        elif key in ('opacity','blur','reduced'):
             for window in QApplication.topLevelWidgets():
                 window.update()
         else:

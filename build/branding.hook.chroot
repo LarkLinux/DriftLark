@@ -16,7 +16,7 @@ ModuleName=script
 ImageDir=/usr/share/plymouth/themes/driftlark
 ScriptFile=/usr/share/plymouth/themes/driftlark/driftlark.script
 EOF
-    # Replace only the artwork setup in the pinned script. Keep its license.
+    # Replace only artwork setup and idle animation in the pinned script. Keep its license.
     awk '
         /^fun calcfmt\(/ { skip = 1; next }
         /^logo_sprite.SetPosition/ && skip {
@@ -24,11 +24,38 @@ EOF
             print "logo = Image(\"logo.png\");"
             print "size = Math.Int(small_dimension * 0.15);"
             print "glow_sprite = Sprite(logo.Scale(size, size));"
-            print "glow_sprite.SetPosition((Window.GetWidth()-size)/2, Window.GetHeight()*0.25, -1);"
+            print "cx = Window.GetWidth()/2;"
+            print "cy = Window.GetHeight()*0.32;"
+            print "glow_sprite.SetPosition(cx-size/2, cy, -1);"
+            print "caption = Image.Text(\"DriftLark Linux\", 0.89, 0.94, 1);"
+            print "wordmark = Sprite(caption);"
+            print "wordmark.SetPosition(cx-caption.GetWidth()/2, cy+size+10, -1);"
+            print "dot = Image.Text(\"•\", 0.36, 0.89, 1);"
+            print "for (i=0; i<5; i++) {"
+            print "  pulse[i] = Sprite(dot);"
+            print "  pulse[i].SetPosition(cx-dot.GetWidth()/2+(i-2)*16, cy+size+caption.GetHeight()+16, -1);"
+            print "}"
+            print "phase = 0;"
             next
         }
+        /^fun update_glow_anim *\(/ {
+            anim = 1
+            print "fun update_glow_anim () {"
+            print "  visible = (global.status == \"normal\");"
+            print "  global.wordmark.SetOpacity(visible);"
+            print "  global.glow_sprite.SetOpacity(visible);"
+            print "  global.phase += 0.085;"
+            print "  for (i=0; i<5; i++) {"
+            print "    global.pulse[i].SetOpacity(visible * (0.58 + 0.42 * Math.Cos(global.phase-i*0.85)));"
+            print "  }"
+            print "}"
+            next
+        }
+        anim && /^}/ { anim=0; replaced=1; next }
+        anim { next }
+        /^Window.SetBackgroundTopColor/ { sub(/0.1484, 0.2266, 0.2773/, "0.046, 0.090, 0.17") }
         !skip { gsub(/0.1484, 0.2266, 0.2773/, "0.012, 0.027, 0.078"); print }
-        END { if (!found) exit 1 }
+        END { if (!found || !replaced || anim) exit 1 }
     ' "$source_theme/ceratopsian.script" > "$theme/driftlark.script"
     printf '%s\n' '[Daemon]' 'Theme=driftlark' > /etc/plymouth/plymouthd.conf
 fi

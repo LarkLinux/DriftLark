@@ -20,3 +20,38 @@ def icon(name):
     img=QPixmap()
     img.loadFromData(svg.encode(),'SVG')
     return QIcon(img)
+
+# Monochrome symbols stay legible if the host icon theme has a different palette.
+SYMBOLS={
+    'airplane':'M2 13L10 9V4Q12 0 14 4V9L22 13V16L14 14V19L17 21V22L12 21L7 22V21L10 19V14L2 16Z',
+    'computer':'M4 4h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V6q0-2 2-2M12 18v3M8 21h8',
+    'network-wireless':'M2 9Q12 0 22 9M5 12Q12 6 19 12M8 15Q12 12 16 15M12 19v.2',
+    'preferences-system-bluetooth':'M6 7L17 17 12 22V2L17 7 6 17',
+    'audio-volume-high':'M3 9H7L12 5V19L7 15H3ZM16 9Q19 12 16 15M19 6Q25 12 19 18',
+    'applications-graphics':'M12 2a10 10 0 1 0 0 20a2 2 0 0 0 2-3q-2-4 2-4h2q4 0 4-4Q21 2 12 2M7 10v.5M12 6v.5M17 9v.5M7 15v.5',
+    'preferences-desktop-notification':'M5 14V10a7 7 0 0 1 14 0v4l2 3H3ZM10 20q2 3 4 0',
+    'input-keyboard':'M2 5H22V19H2ZM6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15h8',
+    'battery':'M2 6H19V18H2ZM22 10v4M6 10v4M10 10v4M14 10v4',
+    'configure':'M3 7h3m6 0h9M3 17h9m6 0h3M6 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
+    'user-home':'M2 11L12 3 22 11M5 9V21H10V14H14V21H19V9',
+    'folder':'M2 5H10L13 8H22V20H2Z',
+    'user-trash':'M3 6H21M9 6V3H15V6M5 6L7 21H17L19 6M10 10V17M14 10V17',
+    'document-open-recent':'M4 7A9 9 0 1 1 3 14M3 3V8H8M12 7V12L16 14',
+    'drive-harddisk':'M2 15L6 5H18L22 15V19H2ZM2 15H22M18 17h.2',
+    'system-shutdown':'M12 2V11M6 6A9 9 0 1 0 18 6',
+    'system-lock-screen':'M5 10H19V21H5ZM8 10V7a4 4 0 0 1 8 0v3M12 14V17',
+    'weather-clear-night':'M20 15A9 9 0 0 1 9 4A9 9 0 1 0 20 15Z',
+    'brightness-high':'M7 12a5 5 0 1 0 10 0a5 5 0 1 0-10 0M12 2V4M12 20V22M2 12H4M20 12H22M5 5L6 6M18 18L19 19M5 19L6 18M18 6L19 5',
+    'media-playback-start':'M7 4L20 12 7 20Z',
+    'media-skip-forward':'M5 5L16 12 5 19ZM19 5V19',
+    'media-skip-backward':'M19 5L8 12 19 19ZM5 5V19'
+}
+
+@functools.lru_cache()
+def symbol(name,day):
+    if name not in SYMBOLS:
+        return QIcon.fromTheme(name)
+    ink='#183252' if day else '#e2eeff'
+    svg=f'<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"><path d="{SYMBOLS[name]}" fill="none" stroke="{ink}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+    pm=QPixmap()
+    return QIcon(pm) if pm.loadFromData(svg.encode(),'SVG') else QIcon.fromTheme(name)

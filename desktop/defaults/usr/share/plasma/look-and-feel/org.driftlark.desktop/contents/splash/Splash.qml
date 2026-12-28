@@ -2,53 +2,69 @@ import QtQuick
 
 Rectangle {
     id: root
-    property int stage
+    property int stage: 0
+    readonly property string language: Qt.locale().name.slice(0, 2)
+    readonly property int phase: stage < 2 ? 0 : stage < 4 ? 1 : 2
+    readonly property var messages: language === "uk"
+        ? ["Запуск сеансу", "Підготовка робочого столу", "Завантаження панелей"]
+        : language === "ru"
+        ? ["Запуск сеанса", "Подготовка рабочего стола", "Загрузка панелей"]
+        : ["Starting session", "Preparing desktop", "Loading panels"]
     color: "#030714"
 
     Image {
         anchors.fill: parent
         source: "file:///usr/share/wallpapers/Driftlark/contents/images/1672x941.png"
         fillMode: Image.PreserveAspectCrop
-        opacity: 0.22
+        opacity: 0.32
     }
-    Image {
-        id: bird
+    Column {
         anchors.centerIn: parent
-        width: Math.min(parent.width, parent.height) * 0.16
-        height: width
-        source: "file:///usr/share/pixmaps/driftlark.png"
-        mipmap: true
-        opacity: 0
-        NumberAnimation on opacity {
-            from: 0
-            to: 1
-            duration: 450
-            easing.type: Easing.OutQuad
+        spacing: 14
+        Image {
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.min(144, Math.min(root.width, root.height) * 0.15)
+            height: width
+            source: "file:///usr/share/pixmaps/driftlark.png"
+            mipmap: true
         }
-    }
-    Row {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: bird.bottom
-        anchors.topMargin: bird.height * 0.26
-        spacing: 8
-        Repeater {
-            model: 3
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: "DriftLark Linux"
+            color: "#eff6ff"
+            font.pixelSize: 24
+            font.weight: Font.DemiBold
+        }
+        Item {
+            width: Math.min(288, root.width * 0.68)
+            height: 16
+            anchors.horizontalCenter: parent.horizontalCenter
             Rectangle {
-                required property int index
-                width: 6
-                height: 6
-                radius: 3
-                color: "#62eaff"
-                opacity: 0.25
-                SequentialAnimation on opacity {
-                    running: root.visible && root.stage < 5
-                    loops: Animation.Infinite
-                    PauseAnimation { duration: index * 150 }
-                    NumberAnimation { to: 1; duration: 300 }
-                    NumberAnimation { to: 0.25; duration: 450 }
-                    PauseAnimation { duration: 600 - index * 150 }
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width
+                height: 5
+                radius: 2.5
+                color: "#334663"
+                Rectangle {
+                    width: parent.width * Math.max(0, Math.min(root.stage / 6, 1))
+                    height: parent.height
+                    radius: parent.radius
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: "#809eff" }
+                        GradientStop { position: 1; color: "#63ecff" }
+                    }
+                    Behavior on width {
+                        NumberAnimation { duration: 260; easing.type: Easing.OutCubic }
+                    }
                 }
             }
+        }
+        Text {
+            anchors.horizontalCenter: parent.horizontalCenter
+            text: root.messages[root.phase]
+            color: "#d3e5fc"
+            font.pixelSize: 15
         }
     }
 }

@@ -38,7 +38,8 @@ class Files(Window):
         self.back=btn('‹',lambda:self.go(-1),'Назад')
         self.forward=btn('›',lambda:self.go(1),'Вперёд')
         self.address=QLineEdit()
-        self.address.returnPressed.connect(lambda:self.open(Path(self.address.text()).expanduser()))
+        self.address.setAccessibleName('Путь к папке')
+        self.address.returnPressed.connect(self.navigate)
         for b in [self.back,self.forward,btn('↑',lambda:self.open(self.folder.parent),'На уровень выше'),self.address,btn('☷',self.switch,'Список или плитки')]:
             self.tools.addWidget(b)
         sub=box(h=True)
@@ -49,6 +50,7 @@ class Files(Window):
         self.query=QLineEdit()
         self.query.setPlaceholderText('Поиск в папке')
         self.query.setMaximumWidth(185)
+        self.query.setClearButtonEnabled(True)
         self.query.textChanged.connect(self.filter)
         sub.addWidget(self.query)
         sub.addWidget(btn('+  Папка',self.mkdir,'Новая папка'))
@@ -64,14 +66,27 @@ class Files(Window):
         self.items.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.items.customContextMenuRequested.connect(self.context)
         self.body.addWidget(self.items,1)
+        self.empty=label('',16)
+        self.empty.setAlignment(align.AlignCenter)
+        self.body.addWidget(self.empty,1)
         self.status=label('',12)
         self.body.addWidget(self.status)
         self.watch=QFileSystemWatcher(self)
         self.watch.directoryChanged.connect(self.changed)
-        for key,fn in [('Ctrl+L',self.address.setFocus),('Ctrl+F',self.query.setFocus),('Alt+Left',lambda:self.go(-1)),('Ctrl+H',self.dotfiles),('Ctrl+Shift+N',self.mkdir),('F5',self.reload),('F2',self.rename),('Ctrl+C',self.copy),('Ctrl+V',self.paste)]:
+        for key,fn in [('Ctrl+L',lambda:(self.address.setFocus(),self.address.selectAll())),('Alt+Right',lambda:self.go(1)),('Alt+Up',lambda:self.open(self.folder.parent)),('Ctrl+F',self.query.setFocus),('Alt+Left',lambda:self.go(-1)),('Ctrl+H',self.dotfiles),('Ctrl+Shift+N',self.mkdir),('F5',self.reload),('F2',self.rename),('Ctrl+C',self.copy),('Ctrl+V',self.paste)]:
             QShortcut(QKeySequence(key),self,activated=fn)
         self.open(home)
         self.layout_items()
+    def navigate(self):
+        value=self.address.text().strip()
+        if not value:
+            self.address.setText(str(self.folder))
+            return
+        try:
+            path=Path(value).expanduser()
+            self.open(self.folder/path)
+        except (RuntimeError,OSError,ValueError):
+            self.status.setText('Проверьте путь к папке')
     def changed(self,path):
         if self.isVisible() and path==str(self.folder):
             self.reload()
@@ -193,11 +208,19 @@ class Files(Window):
             self.status.setText(f'Объектов: {len(paths)}     ·     Свободно {shutil.disk_usage(self.folder).free/2**30:.1f} ГБ')
             self.filter(self.query.text())
         except OSError as e:
+            self.items.hide()
+            self.empty.setText('Не удалось открыть папку')
+            self.empty.show()
             self.status.setText(str(e))
     def filter(self,text):
+        matches=0
         for i in range(self.items.count()):
             it=self.items.item(i)
             it.setHidden(text.casefold() not in (it.text()+' '+Path(it.toolTip()).name).casefold())
+            matches+=int(not it.isHidden())
+        self.items.setVisible(bool(matches))
+        self.empty.setText('Ничего не найдено' if text else 'Здесь пока пусто')
+        self.empty.setVisible(not matches)
     def context(self,pos):
         menu=QMenu(self)
         it=self.items.itemAt(pos)

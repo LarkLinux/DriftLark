@@ -1,7 +1,7 @@
 """Common native surfaces, controls and scalable artwork for Driftlark."""
 from pathlib import Path
 import functools, os, subprocess
-from PyQt6.QtCore import Qt, QSettings, QSize, QRectF, QPoint, QTimer, QUrl
+from PyQt6.QtCore import QPropertyAnimation, QEasingCurve, Qt, QSettings, QSize, QRectF, QPoint, QTimer, QUrl
 from PyQt6.QtGui import (QPainter,QPainterPath,QColor,QPen,QLinearGradient,QPixmap,
                          QIcon,QRegion,QDesktopServices,QImage,QShortcut,QKeySequence)
 from PyQt6.QtWidgets import (QApplication,QWidget,QLabel,QPushButton,QToolButton,
@@ -38,7 +38,12 @@ def btn(text,fn,tip='',ico=None,size=20):
         w.setToolTip(tip)
         w.setAccessibleName(tip)
     if ico:
-        w.setIcon(ico if isinstance(ico,QIcon) else QIcon.fromTheme(ico))
+        if isinstance(ico,QIcon):
+            w.setIcon(ico)
+        else:
+            from art import symbol
+            w.setProperty('symbol',ico)
+            w.setIcon(symbol(ico,light))
         w.setIconSize(QSize(size,size))
     w.clicked.connect(lambda checked=False: fn())
     w.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -78,6 +83,9 @@ def update_style():
         QPushButton:checked,QToolButton:checked,QPushButton:pressed {background:FILL;border-color:ACC}
         QPushButton:focus,QToolButton:focus,QLineEdit:focus {border:1px solid ACC}
         QPushButton:disabled {color:rgba(TINT,120)}
+        QFrame#notice {background:rgba(TINT,23);border:1px solid rgba(TINT,44);border-radius:16px}
+        QPushButton[chip="true"] {border-radius:17px;font-weight:600}
+        QPushButton[chip="true"]:checked {background:FILL;border-color:ACC}
         QLineEdit {padding:7px 12px;background:rgba(TINT,28);border-radius:15px;border:1px solid rgba(TINT,80)}
         QScrollBar:vertical {width:7px}
         QScrollBar::handle:vertical {background:rgba(TINT,80);border-radius:3px;min-height:20px}
@@ -85,6 +93,7 @@ def update_style():
         QSlider::groove:horizontal {background:rgba(TINT,70);height:7px;border-radius:3px}
         QSlider::sub-page:horizontal {background:ACC;border-radius:3px}
         QSlider::handle:horizontal {background:white;width:16px;border-radius:8px;margin:-5px 0}
+        QSlider::handle:horizontal:disabled {background:#8094ae}
         QCheckBox::indicator {width:38px;height:19px;border-radius:10px;background:rgba(TINT,75);border:1px solid rgba(TINT,120)}
         QCheckBox::indicator:checked {background:ACC}
         QMenu,QMessageBox,QInputDialog{background:MENU}
@@ -93,6 +102,10 @@ def update_style():
         QToolTip{background:MENU;color:FG}
     '''.replace('FG',fg).replace('TINT',tint).replace('ACC',accent).replace('FILL',fill.name(QColor.NameFormat.HexArgb)).replace('MENU','#e2efff' if light else '#0f213e'))
     backdrop.cache_clear()
+    from art import symbol
+    for button in QApplication.allWidgets():
+        if isinstance(button,QPushButton) and (name:=button.property('symbol')):
+            button.setIcon(symbol(name,light))
     for window in QApplication.topLevelWidgets():
         window.update()
 
@@ -103,6 +116,36 @@ def backdrop(w,h,blur):
     if blur:
         im=im.scaled(max(1,w//32),max(1,h//32),Qt.AspectRatioMode.IgnoreAspectRatio,mode).scaled(w,h,Qt.AspectRatioMode.IgnoreAspectRatio,mode)
     return im
+
+class DockButton(QPushButton):
+    def __init__(self,image,title,side,action):
+        super().__init__()
+        self.setAccessibleName(title)
+        self.setToolTip(title)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.clicked.connect(lambda checked=False:action())
+        self.setIcon(image)
+        self.setFixedSize(side,side)
+        self.setStyleSheet('padding:0;border-radius:13px')
+        self.rest=QSize(side-7,side-7)
+        self.setIconSize(self.rest)
+        self.zoom=QPropertyAnimation(self,b'iconSize',self)
+        self.zoom.setDuration(140)
+        self.zoom.setEasingCurve(QEasingCurve.Type.OutCubic)
+    def animate(self,inside):
+        self.zoom.stop()
+        if pref.value('reduced',False,type=bool):
+            self.setIconSize(self.rest)
+            return
+        self.zoom.setStartValue(self.iconSize())
+        self.zoom.setEndValue(self.rest+QSize(5,5) if inside else self.rest)
+        self.zoom.start()
+    def enterEvent(self,event):
+        self.animate(True)
+        super().enterEvent(event)
+    def leaveEvent(self,event):
+        self.animate(False)
+        super().leaveEvent(event)
 
 class Surface(QWidget):
     def __init__(self,title,radius=23,panel=False):
@@ -131,24 +174,32 @@ class Surface(QWidget):
         screen=self.screen().geometry()
         bg=backdrop(screen.width(),screen.height(),pref.value('blur',True,type=bool))
         p.drawPixmap(screen.topLeft()-self.geometry().topLeft(),bg)
-        t=pref.value('opacity',65,type=int)
+        t=max(0,min(100,pref.value('opacity',65,type=int)))
         c=QColor('#e9f4ff' if light else '#09132b')
-        c.setAlpha(247-int(t*(.7 if light else 1.1)))
+        c.setAlpha(255-int(t*(.85 if light else 1.02)))
         p.fillPath(path,c)
         gloss=QLinearGradient(0,0,0,r.height())
-        for a,b in [(0,48),(.09,19),(.6,6),(1,26)]:
+        for a,b in [(0,54),(.045,27),(.35,7),(.82,2),(1,19)]:
             gloss.setColorAt(a,QColor(145,192,245,b))
         p.fillPath(path,gloss)
+        sheen=QLinearGradient(0,0,r.width(),r.height()*.4)
+        sheen.setColorAt(0,QColor(214,234,255,35))
+        sheen.setColorAt(.42,QColor(180,202,255,0))
+        sheen.setColorAt(1,QColor(100,153,255,14))
+        p.fillPath(path,sheen)
         if hasattr(self,'side'):
-            p.fillRect(0,0,self.side.width(),self.height(),QColor(149,195,255,26))
+            p.fillRect(0,0,self.side.width(),self.height(),QColor(255,255,255,52) if light else QColor(5,14,36,72))
             p.fillRect(self.side.width(),0,1,self.height(),QColor(155,190,245,65))
         p.setClipping(False)
         line=QLinearGradient(0,0,r.width(),r.height())
-        for a,b in [(0,'#fde0bc'),(.09,'#718ba8'),(.55,'#30415d'),(1,'#76c7ec')]:
+        for a,b in [(0,'#eafaff'),(.18,'#849db9'),(.57,'#526589'),(1,'#92daf5')]:
             line.setColorAt(a,QColor(b))
         p.setPen(QPen(line,1.2))
         p.drawPath(path)
         p.end()
+    def mouseDoubleClickEvent(self,event):
+        if isinstance(self,Window) and event.button()==Qt.MouseButton.LeftButton and event.position().y()<60:
+            self.maximize()
     def mousePressEvent(self,event):
         if not self.panel and event.button()==Qt.MouseButton.LeftButton:
             self.windowHandle().startSystemMove()
@@ -165,12 +216,28 @@ class Window(Surface):
         row=box(self,True,0,0)
         self.side=QWidget()
         row.addWidget(self.side)
-        self.nav=box(self.side,False,(14,18,14,16),6)
+        self.nav=box(self.side,False,(14,10,14,12),5)
         top=box(h=True)
         logo=QLabel()
         logo.setPixmap(icon.pixmap(36,36))
         top.addWidget(logo)
         top.addWidget(label(title,18,True),1)
+        controls=box(h=True,g=1)
+        for glyph,color,tip,act in [('×','#ff766e','Закрыть',self.close),
+                                    ('−','#ffc657','Свернуть',self.showMinimized),
+                                    ('+','#50dc92','Развернуть',self.maximize)]:
+            button=btn(glyph,act,tip)
+            button.setFixedSize(26,26)
+            button.setObjectName('windowAction')
+            button.setStyleSheet(f'''
+                QPushButton#windowAction {{background:{color};margin:5px;padding:0;
+                    border-radius:8px;color:#152037;font-size:13px;font-weight:bold}}
+                QPushButton#windowAction:hover,QPushButton#windowAction:focus {{
+                    margin:3px;border-radius:10px;border:1px solid white}}
+            ''')
+            controls.addWidget(button)
+        controls.addStretch()
+        self.nav.addLayout(controls)
         self.nav.addLayout(top)
         self.body=box(m=(20,14,20,14),g=10)
         row.addLayout(self.body,1)
@@ -178,27 +245,39 @@ class Window(Surface):
         self.body.addLayout(self.head)
         self.tools=box(h=True,g=4)
         self.head.addLayout(self.tools,1)
-        for glyph,tip,act in [('−','Свернуть',self.showMinimized),('□','Развернуть',self.maximize),('×','Закрыть',self.close)]:
-            w=btn(glyph,act,tip)
-            w.setFixedSize(32,34)
-            w.setStyleSheet('font-size:18px;padding:0')
-            self.head.addWidget(w)
         self.grip=QSizeGrip(self)
         self.grip.resize(16,16)
         QShortcut(QKeySequence('Ctrl+W'),self,activated=self.close)
         self.fit()
     def fit(self):
         s=QApplication.primaryScreen().availableGeometry()
-        self.resize(min(s.width()-110,1090),min(710,s.height()-96))
-        self.move(s.x()+(s.width()-self.width()+56)//2,s.y()+(s.height()-self.height()+38)//2)
+        bottom=pref.value('dockBottom',False,type=bool)
+        self.resize(min(s.width()-110,1090),min(710,s.height()-(156 if bottom else 96)))
+        self.move(s.x()+(s.width()-self.width()+(0 if bottom else 56))//2,s.y()+(s.height()-self.height()+(-18 if bottom else 38))//2)
     def maximize(self):
-        self.showNormal() if self.isMaximized() else self.showMaximized()
+        if self.isMaximized():
+            self.showNormal()
+        elif getattr(self,'restoreRect',None) is not None and self.geometry()==self.expandedRect:
+            self.setGeometry(self.restoreRect)
+            self.restoreRect=None
+        else:
+            self.restoreRect=self.geometry()
+            area=self.screen().availableGeometry()
+            bottom=pref.value('dockBottom',False,type=bool)
+            self.expandedRect=area.adjusted(12 if bottom else 88,66,-12,-90 if bottom else -12)
+            if self.expandedRect.width()<self.minimumWidth() or self.expandedRect.height()<self.minimumHeight():
+                self.restoreRect=None
+                self.showMaximized()
+            else:
+                self.setGeometry(self.expandedRect)
     def resizeEvent(self,event):
         self.side.setFixedWidth(max(194,min(240,int(self.width()*.24))))
         compact=self.height()<550
         self.nav.setSpacing(2 if compact else 6)
         for b in self.side.findChildren(QPushButton):
-            b.setFixedHeight(31 if compact else 38)
+            if b.objectName()=='windowAction':
+                continue
+            b.setFixedHeight(29 if compact else 37)
             b.setStyleSheet('text-align:left;padding:2px 4px;font-size:13px' if compact else 'text-align:left;padding:5px 5px')
         if hasattr(self,'themes'):
             width=max(78,min(174,(self.width()-self.side.width()-144)//3))

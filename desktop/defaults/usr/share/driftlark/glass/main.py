@@ -48,7 +48,7 @@ class Desktop:
         self.area=s=QApplication.primaryScreen().geometry()
         self.left=Surface('Driftlark',22,True)
         top=box(self.left,True,(8,3,12,3),1)
-        brand=btn(' Driftlark',lambda:self.toggle('launcher'),'Приложения',QIcon('/usr/share/pixmaps/driftlark.png'),31)
+        brand=btn(' DriftLark',lambda:self.toggle('launcher'),'Приложения',QIcon('/usr/share/pixmaps/driftlark.png'),31)
         brand.setStyleSheet('font-size:16px;font-weight:bold;padding:2px 6px')
         top.addWidget(brand)
         self.spacebox=box(h=True,g=0)
@@ -65,22 +65,31 @@ class Desktop:
         tray.addWidget(self.clock)
         self.right.setGeometry(s.right()-224,s.y()+12,209,44)
         self.dock=Surface('Панель приложений',26,True)
-        d=box(self.dock,False,(6,10,6,10),4)
-        side=max(32,min(52,(s.height()-165)//8))
-        for idx in [0,1,3,2,4,7,8]:
+        self.bottom=pref.value('dockBottom',False,type=bool)
+        d=box(self.dock,self.bottom,(10,6,10,6) if self.bottom else (6,10,6,10),4)
+        side=max(32,min(52,((s.width() if self.bottom else s.height())-165)//8))
+        for idx in [0,1,3,5,6,4,7,8]:
             key,text,_=apps[idx] if idx!=8 else ('trash','Корзина',None)
-            b=btn('',lambda i=idx:self.start(i),text,icon(key),side-7)
-            b.setFixedSize(side,side)
-            b.setStyleSheet('padding:0')
+            b=DockButton(icon(key),text,side,lambda i=idx:self.start(i))
             d.addWidget(b)
             if idx==7:
                 line=QWidget()
-                line.setFixedHeight(1)
+                if self.bottom:
+                    line.setFixedWidth(1)
+                else:
+                    line.setFixedHeight(1)
                 line.setStyleSheet('background:rgba(170,200,255,80)')
                 d.addWidget(line)
-        height=side*7+49
-        self.dock.setGeometry(s.x()+14,s.center().y()-height//2,side+12,height)
+        length=side*8+53
+        if self.bottom:
+            self.dock.setGeometry(s.center().x()-length//2,s.bottom()-side-30,length,side+12)
+        else:
+            self.dock.setGeometry(s.x()+14,s.center().y()-length//2,side+12,length)
+        self.clock.setText(time.strftime('%H:%M'))
         self.panels=[self.left,self.right,self.dock]
+        for window in self.windows.values():
+            if window.isVisible() and not window.isMaximized():
+                window.fit()
         for p in self.panels:
             p.setWindowFlag(flag.WindowDoesNotAcceptFocus)
             if hasattr(Qt.WidgetAttribute,'WA_X11NetWmWindowTypeDock'):
@@ -145,7 +154,11 @@ class Desktop:
         if key=='launcher':
             width=min(435,s.width()-100)
             height=min(396,s.height()-85)
-            w.setGeometry(self.dock.geometry().right()+9,s.center().y()-height//2,width,height)
+            if self.bottom:
+                height=min(height,self.dock.y()-s.y()-74)
+                w.setGeometry(s.center().x()-width//2,self.dock.y()-height-9,width,height)
+            else:
+                w.setGeometry(self.dock.geometry().right()+9,s.center().y()-height//2,width,height)
             self.launcher(col)
         else:
             from center import controls,notices
@@ -165,6 +178,7 @@ class Desktop:
     def launcher(self,col):
         self.search=search=QLineEdit()
         search.setPlaceholderText('Поиск приложений')
+        search.setClearButtonEnabled(True)
         col.addWidget(search)
         head=box(h=True)
         title=label('Избранное',17,True)
@@ -180,6 +194,7 @@ class Desktop:
         col.addWidget(scroll(body),1)
         def populate(q):
             clear(grid)
+            more.setVisible(not q)
             all_apps=bool(q) or more.isChecked()
             title.setText('Приложения' if all_apps else 'Избранное')
             more.setText('Избранное' if all_apps else 'Все приложения ›')
@@ -228,6 +243,7 @@ class Desktop:
     def tick(self):
         dot='• ' if self.inbox.rows and not pref.value('focus',False,type=bool) else ''
         self.clock.setText(dot+time.strftime('%H:%M'))
+        self.clock.setToolTip(time.strftime('%d.%m.%Y')+'  ·  Уведомления')
         if DEV:
             f=Path('/run/drift-view')
             if f.exists() and (data:=f.read_text())!=self.last:

@@ -35,12 +35,14 @@ class Shell final : public QWidget
     QWidget* navigation;
     QPushButton* appearance;
     QLabel* steps[6];
+    QLabel* progressText=new QLabel;
+    QLabel* brand=new QLabel(QStringLiteral("DriftLark Linux"));
     PageHeader* heading=new PageHeader;
     int step = 0, accent = 0, brightness = 100, textSize = 16;
 
     void theme()
     {
-        const char* colors[][2] = {{"#5df4ff","#74bfff"},{"#dbb4ff","#9baaff"},{"#72ffcd","#62cdea"}};
+        const char* colors[][2] = {{"#63ecff","#85baff"},{"#dbb4ff","#9baaff"},{"#72ffcd","#62cdea"}};
         const QString a = QString::fromLatin1(colors[accent][0]);
         const QString b = QString::fromLatin1(colors[accent][1]);
         QPalette pal = qApp->palette();
@@ -62,14 +64,19 @@ class Shell final : public QWidget
         f.setPixelSize(textSize);
         qApp->setFont(f);
         qApp->setStyleSheet(QStringLiteral(R"QSS(
-            QPushButton {border:1px solid #374963;border-radius:7px;padding:8px 14px;background:#142139;}
-            QPushButton#view-button-cancel,QPushButton#appearance {background:transparent;border-color:transparent;}
+            QPushButton {border:1px solid rgba(182,212,251,80);border-radius:16px;padding:8px 16px;
+                background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(148,190,238,55),stop:1 rgba(118,157,218,26));}
+            QPushButton#view-button-cancel {background:transparent;border-color:transparent;}
+            QPushButton#appearance {background:rgba(166,203,255,28);}
+            QPushButton#appearance:focus,QPushButton#view-button-cancel:focus {border-color:%1;}
+            QPushButton:pressed {background:rgba(110,190,255,80);}
+            QLabel#stepNumber {color:#d2e3ff;font-size:14px;font-weight:600;}
             QPushButton#view-button-next:enabled {background:qlineargradient(x1:0,y1:0,x2:1,y2:0.6,stop:0 %2,stop:1 %1);
                 color:#04132a;min-width:108px;font-weight:600;border-color:transparent;}
             QPushButton:disabled {background:#152137;color:#8292aa;}
             QPushButton:hover:enabled,QPushButton:focus,QLineEdit:focus,QComboBox:focus {border-color:%1;}
             QPushButton#view-button-next:focus {border:2px solid white;}
-            QComboBox,QLineEdit,QSpinBox {border:1px solid #435470;border-radius:6px;padding:8px;background:#081123;}
+            QComboBox,QLineEdit,QSpinBox {border:1px solid #536584;border-radius:12px;padding:8px 12px;background:rgba(5,13,32,178);}
             QComboBox {padding-right:24px;}
             QProgressBar {border:1px solid #35425a;border-radius:4px;text-align:center;}
             QProgressBar::chunk {background:#216282;}
@@ -78,7 +85,7 @@ class Shell final : public QWidget
             QLabel#pageHint {color:#c1d0e3;}
             QLabel#pageHint[warning="true"] {color:#ffd08a;}
             QWidget[driftPage="1"] QComboBox {min-width:115px;border-bottom:2px solid %2;}
-            QListView#layoutSelector,QListView#variantSelector {border:1px solid #334966;border-radius:8px;background:#091426;}
+            QListView#layoutSelector,QListView#variantSelector {border:1px solid #334966;border-radius:14px;background:rgba(5,13,32,168);}
             QListView#layoutSelector::item,QListView#variantSelector::item {padding:6px 10px;}
             QListView#layoutSelector::item:selected,QListView#variantSelector::item:selected {background:#12354b;color:white;border-left:3px solid %1;}
             QLineEdit#LE_TestKeyboard {border-bottom:2px solid %1;padding:10px;}
@@ -107,10 +114,10 @@ class Shell final : public QWidget
             QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical {height:0;}
             QLabel#brand {font-weight:600;font-size:18px;}
             QLabel#languageTitle {font-size:%3px;font-weight:500;}
-            QListWidget#languages {border:0;background:transparent;outline:0;font-size:%4px;}
-            QListWidget#languages::item {padding:11px 12px;border-left:4px solid transparent;}
+            QListWidget#languages {border:1px solid #43587a;background:rgba(7,16,33,140);border-radius:16px;padding:5px;outline:0;font-size:%4px;}
+            QListWidget#languages::item {padding:9px 32px 9px 12px;border:1px solid transparent;border-radius:11px;}
             QListWidget#languages::item:hover {background:#15263f;}
-            QListWidget#languages::item:selected {background:#123044;color:white;border-left:4px solid %1;}
+            QListWidget#languages::item:selected {background:rgba(59,156,236,62);color:white;border:1px solid %1;}
             QListWidget#languages:focus {border:1px solid %1;}
             QSlider::groove:horizontal {height:4px;background:#384962;}
             QSlider::handle:horizontal {width:16px;margin:-6px 0;background:%1;border-radius:8px;}
@@ -184,6 +191,12 @@ class Shell final : public QWidget
     void arrange()
     {
         const bool first = step==0;
+        brand->setVisible(width()>=880);
+        for (int i=0;i<6;++i)
+        {
+            steps[i]->setVisible(step<6 && width()>=800);
+            steps[i]->setFixedWidth(i==step ? 38 : 15);
+        }
         const int x = width()*(first && width()>=1200 ? 107 : 55)/1000;
         const int y = height()<700 ? 6 : height()/24;
         column->setContentsMargins(x,y,x,first ? qMax(y,height()/8) : y);
@@ -212,9 +225,9 @@ class Shell final : public QWidget
     {
         QPainter p(this);
         p.fillRect(rect(),QColor("#020613"));
-        if (wing.isNull()) return;
+        p.setRenderHint(QPainter::Antialiasing);
         p.setRenderHint(QPainter::SmoothPixmapTransform);
-        p.setOpacity(brightness/100.0*(step==0 ? 1.0 : step>=6 ? 0.48 : 0.23));
+        p.setOpacity(brightness/100.0*(step==0 ? 1.0 : step>=6 ? 0.68 : 0.53));
         const QSize s=wing.size().scaled(size(),Qt::KeepAspectRatioByExpanding);
         p.drawPixmap(QRect((width()-s.width())/2,(height()-s.height())/2,s.width(),s.height()),wing);
         p.setOpacity(1);
@@ -223,6 +236,24 @@ class Shell final : public QWidget
         shade.setColorAt(0.43,QColor(2,6,19,190));
         shade.setColorAt(0.67,Qt::transparent);
         p.fillRect(rect(),shade);
+        // Frame the actual widget geometry, including the scrolling editor.
+        const auto margins=column->contentsMargins();
+        const int inset=qMin(24,margins.left()/2);
+        const int right=step==0 ? qMax(qBound(380,(width()-2*margins.left())*46/100,640),
+                                         navigation->minimumSizeHint().width()) : width()-2*margins.left();
+        const QRectF glass(margins.left()-inset,column->geometry().top()+margins.top()/2,
+                           right+2*inset,column->geometry().height()-(margins.top()+margins.bottom())/2);
+        QLinearGradient body(glass.topLeft(),glass.bottomRight());
+        body.setColorAt(0,QColor(42,62,94,220));
+        body.setColorAt(0.32,QColor(18,32,58,228));
+        body.setColorAt(1,QColor(9,19,43,216));
+        QLinearGradient edge(glass.topLeft(),glass.bottomRight());
+        edge.setColorAt(0,QColor(221,241,255,158));
+        edge.setColorAt(.52,QColor(109,160,223,55));
+        edge.setColorAt(1,QColor(139,211,255,125));
+        p.setPen(QPen(QBrush(edge),1));
+        p.setBrush(QBrush(body));
+        p.drawRoundedRect(glass,24,24);
     }
 
 public:
@@ -239,10 +270,11 @@ public:
         auto* bird = new QLabel;
         bird->setPixmap(QPixmap(logo).scaled(44,44,Qt::KeepAspectRatio,Qt::SmoothTransformation));
         header->addWidget(bird);
-        auto* brand = new QLabel(QStringLiteral("Driftlark Linux"));
         brand->setObjectName("brand");
         header->addWidget(brand);
         header->addStretch();
+        progressText->setObjectName("stepNumber");
+        header->addWidget(progressText);
         for (auto& segment:steps) {
             segment=new QLabel;
             segment->setFixedSize(44,5);
@@ -280,6 +312,9 @@ public:
     void translate()
     {
         heading->translate();
+        progressText->setText(step<6 ? label("Step %1 of 6","Шаг %1 из 6","Крок %1 із 6").arg(step+1)
+                             : step==6 ? label("Installation","Установка","Встановлення")
+                                       : label("Finish","Завершение","Завершення"));
         appearance->setText(label("Appearance","Оформление","Оформлення"));
     }
     void setStep(int index)
@@ -290,7 +325,7 @@ public:
         arrange();
         scroll->verticalScrollBar()->setValue(0);
         scroll->horizontalScrollBar()->setValue(0);
-        for (int i=0;i<6;++i) steps[i]->setVisible(step<6);
+
         theme();
         QTimer::singleShot(0,this,[this]{arrange();});
     }

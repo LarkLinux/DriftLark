@@ -16,7 +16,9 @@ def notices(shell,col):
     def reset():
         for r in list(inbox.rows):
             inbox.close(r[0])
-    head.addWidget(btn('Очистить',reset))
+    clear_all=btn('Очистить',reset)
+    clear_all.setEnabled(bool(inbox.rows))
+    head.addWidget(clear_all)
     col.addLayout(head)
     inner=QWidget()
     feed=box(inner,g=14)
@@ -27,6 +29,10 @@ def notices(shell,col):
         empty.setAlignment(align.AlignCenter)
         feed.addWidget(empty)
     for r in inbox.rows:
+        card=QFrame()
+        card.setObjectName('notice')
+        group=box(card,m=12,g=6)
+        feed.addWidget(card)
         line=box(h=True)
         item=QLabel()
         ic=QIcon.fromTheme(r[3]) if '/' not in r[3] else QIcon()
@@ -39,12 +45,12 @@ def notices(shell,col):
         line.addWidget(name,1)
         line.addWidget(label(r[4],12))
         line.addWidget(btn('×',lambda ident=r[0]:inbox.close(ident),'Убрать'))
-        feed.addLayout(line)
+        group.addLayout(line)
         detail=label(r[2])
         detail.setWordWrap(True)
-        feed.addWidget(detail)
+        group.addWidget(detail)
         for key,text in r[5][:3]:
-            feed.addWidget(btn(text or 'Открыть',lambda row=r,k=key:inbox.act(row,k)))
+            group.addWidget(btn(text or 'Открыть',lambda row=r,k=key:inbox.act(row,k)))
     feed.addStretch()
     foot=box(h=True)
     foot.addWidget(label('Не беспокоить',15),1)
@@ -59,6 +65,7 @@ def run(panel,command,fn):
     timeout.start(5000)
     from PyQt6 import sip
     panel.destroyed.connect(proc.kill)
+    proc.errorOccurred.connect(lambda error:proc.deleteLater() if error==QProcess.ProcessError.FailedToStart else None)
     proc.finished.connect(proc.deleteLater)
     proc.finished.connect(lambda code,status:fn(bytes(proc.readAllStandardOutput()).decode(errors='replace').strip()) if not code and not sip.isdeleted(panel) and panel.isVisible() else None)
     proc.start(command[0],command[1:])
@@ -69,6 +76,9 @@ def controls(shell,col):
     top.addWidget(label('Центр управления',21,True),1)
     top.addWidget(btn('',lambda:shell.show('settings'),'Настройки','configure'))
     col.addLayout(top)
+    body=QWidget()
+    col.addWidget(scroll(body),1)
+    col=box(body,g=10)
     grid=QGridLayout()
     grid.setSpacing(9)
     col.addLayout(grid)
@@ -98,20 +108,23 @@ def controls(shell,col):
             spawn('rfkill','block' if plane.isChecked() else 'unblock','all')
         else:
             module('kcm_networkmanagement')
-    plane=tile(3,'✈  Авиарежим','',flight)
+    plane=tile(3,'Авиарежим','airplane',flight)
     if shutil.which('rfkill'):
         run(panel,['rfkill','-rn','-o','SOFT'],lambda v:plane.setChecked(bool(v) and all(x=='blocked' for x in v.splitlines())))
     def slider(title,ico,fn):
         r=box(h=True)
         col.addLayout(r)
         glyph=QLabel()
-        glyph.setPixmap(QIcon.fromTheme(ico).pixmap(25,25))
+        from art import symbol
+        import style
+        glyph.setPixmap(symbol(ico,style.light).pixmap(25,25))
         r.addWidget(glyph)
         bar=QSlider(Qt.Orientation.Horizontal)
         bar.setFixedHeight(32)
         bar.setAccessibleName(title)
         bar.setRange(0,100)
         bar.setEnabled(False)
+        bar.setToolTip(title+' · Нет данных')
         val=label('—')
         val.setMinimumWidth(51)
         r.addWidget(bar,1)
@@ -124,6 +137,7 @@ def controls(shell,col):
             bar.setValue(x)
             val.setText(str(x)+' %')
             bar.setEnabled(True)
+            bar.setToolTip(title)
             bar.valueChanged.connect(lambda x:timer.start(200))
         return set_value
     light=slider('Яркость','brightness-high',lambda x:spawn('brightnessctl','set',str(max(1,x))+'%'))

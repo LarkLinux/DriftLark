@@ -39,7 +39,7 @@ int main(int argc,char** argv)
     Driftlark::Shell shell(stack,nav,nullptr,"artwork/wing.png","artwork/driftlark.png");
     shell.show();
     shell.setStep(0);
-    for(auto size:{QSize(1366,768),QSize(1920,1080),QSize(1024,768),QSize(1280,720)}) {
+    for(auto size:{QSize(1440,900),QSize(1366,768),QSize(1920,1080),QSize(1024,768),QSize(1280,720)}) {
         shell.resize(size);
         app.processEvents();
         app.processEvents();
@@ -88,6 +88,9 @@ int main(int argc,char** argv)
         stack->setCurrentIndex(i);
         shell.setStep(i);
         app.processEvents();
+        auto* progress=shell.findChild<QLabel*>("stepNumber");
+        if(!progress || !progress->isVisible() || progress->text().isEmpty()) return 13;
+        if(i<6 && !progress->text().contains(QString::number(i+1))) return 14;
         auto* heading=shell.findChild<QLabel*>("pageTitle");
         if(!heading || !heading->isVisible() || heading->text().isEmpty()) return 10;
         if(i==6 && shell.findChild<QLabel*>("pageContext")->text()!="47 %") return 11;

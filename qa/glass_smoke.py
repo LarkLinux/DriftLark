@@ -2,7 +2,7 @@
 import tempfile
 from pathlib import Path
 from unittest.mock import patch
-from PyQt6.QtWidgets import QInputDialog
+from PyQt6.QtWidgets import QInputDialog,QPushButton,QApplication
 from files import Files
 from appearance import Settings
 
@@ -11,6 +11,10 @@ def run():
         root=Path(work)
         view=Files()
         view.open(root)
+        view.show()
+        QApplication.processEvents()
+        assert view.empty.isVisible()
+        assert len(view.findChildren(QPushButton,'windowAction'))==3
         with patch.object(QInputDialog,'getText',return_value=('Test',True)):
             view.mkdir()
         assert (root/'Test').is_dir()
@@ -19,7 +23,13 @@ def run():
             view.rename()
         assert (root/'Renamed').is_dir() and view.items.count()==1
         view.query.setText('unrelated')
-        assert view.items.item(0).isHidden()
+        assert view.items.item(0).isHidden() and view.empty.isVisible()
+        view.query.clear()
+        assert view.items.isVisible()
+        view.address.setText('Renamed')
+        view.navigate()
+        assert view.folder==root/'Renamed'
+        view.go(-1)
         view.open(root/'Renamed')
         view.go(-1)
         assert view.folder==root
@@ -28,9 +38,13 @@ def run():
         view.deleteLater()
         print('QA directory operations passed')
     settings=Settings()
-    for w,h in [(640,480),(820,555),(1024,640),(1150,700)]:
+    settings.show()
+    for w,h in [(640,480),(768,540),(1024,640),(1440,800),(640,480)]:
         settings.resize(w,h)
+        QApplication.processEvents()
         settings.layout().activate()
+        assert settings.width()==w and settings.height()==h
+        assert all(settings.side.rect().contains(b.geometry()) for b in settings.side.findChildren(QPushButton))
         print('QA settings',w,h,settings.minimumSizeHint())
     settings.deleteLater()
     print('QA done')
