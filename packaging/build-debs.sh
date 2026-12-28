@@ -212,6 +212,11 @@ case "$3" in
                     "$installer/usr/lib/calamares/modules/$job/$file"
             done
         done
+        for module in main plan; do
+            install -Dm644 "$repo/installer/larkinstall/$module.py" "$installer/usr/share/driftlark/larkinstall/$module.py"
+        done
+        install -Dm755 "$repo/installer/larkinstall.sh" "$installer/usr/bin/larkinstall"
+        install -Dm644 "$repo/installer/larkinstall.desktop" "$installer/usr/share/applications/larkinstall.desktop"
         install -Dm755 "$repo/installer/launch.sh" "$installer/usr/bin/driftlark-install"
         install -Dm755 "$repo/installer/finalize-target.sh" "$installer/usr/lib/driftlark/finalize-target"
         install -Dm755 "$repo/installer/grub-install.sh" "$installer/usr/lib/driftlark/grub-install"

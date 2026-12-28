@@ -28,7 +28,7 @@ ALL = {
     'projects': 'apps/projects CMakeLists.txt qa/installer-ui.cpp installer/ui/LanguageForm.h installer/ui/Shell.h',
     'desktop': 'desktop/defaults apps/welcome/welcome.py packaging/desktop.depends',
     'live': 'installer/disks.py build/0999-driftlark-name build/live-session.sh build/check-initramfs.sh build/live-session.desktop build/live-automount.conf',
-    'installer': 'installer/settings.conf installer/branding.desc installer/modules installer/launch.sh installer/finalize-target.sh installer/grub-install.sh installer/driftlark-install.desktop',
+    'installer': 'installer/larkinstall installer/larkinstall.sh installer/larkinstall.desktop installer/settings.conf installer/branding.desc installer/modules installer/launch.sh installer/finalize-target.sh installer/grub-install.sh installer/driftlark-install.desktop',
 }
 CALA = 'installer/build-calamares.sh installer/patch-calamares.py installer/DriftlarkDisks.h installer/ui'
 MEDIA = 'build/grub.cfg build/media-id build/media-info build/live-profile.conf'

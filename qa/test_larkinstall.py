@@ -1,0 +1,47 @@
+import importlib.util
+import json
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("plan", ROOT / "installer/larkinstall/plan.py")
+plan = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(plan)
+
+
+class Planner(unittest.TestCase):
+    def setUp(self):
+        self.disk = dict(path="/dev/nvme0n1", bytes=plan.MIN_DISK, model="Demo",
+                         partitions=[], serialSuffix="XXXX", confirmation="a"*64)
+
+    def parse(self, *disks):
+        return plan.inventory(json.dumps(dict(ok=True, disks=disks)))
+
+    def test_layout(self):
+        for encrypted in [True, False]:
+            result = plan.review(self.disk, self.parse(self.disk), encrypted)
+            self.assertTrue(result["previewOnly"])
+            self.assertNotIn("XXXX", json.dumps(result))
+            self.assertNotIn(self.disk["confirmation"], json.dumps(result))
+            efi, boot, root = result["partitions"]
+            self.assertEqual((efi["sizeMiB"], boot["sizeMiB"]), (1024, 2048))
+            self.assertEqual(efi["startMiB"]+efi["sizeMiB"], boot["startMiB"])
+            self.assertEqual(boot["startMiB"]+boot["sizeMiB"], root["startMiB"])
+            self.assertEqual(root["startMiB"]+root["sizeMiB"], 65535)
+            self.assertEqual(root["encryption"], "LUKS2" if encrypted else None)
+
+    def test_changed_or_unavailable(self):
+        for disks in [[], [dict(self.disk, confirmation="b"*64)],
+                      [dict(self.disk, bytes=plan.MIN_DISK+1)]]:
+            with self.assertRaisesRegex(ValueError, "disk_changed_or_in_use"):
+                plan.review(self.disk, self.parse(*disks), False)
+
+    def test_bad_inventory(self):
+        for changes in [dict(bytes=plan.MIN_DISK-1), dict(confirmation="bad"),
+                        dict(path="/dev/../tmp"), dict(partitions=None)]:
+            with self.assertRaises(ValueError):
+                self.parse(dict(self.disk, **changes))
+        with self.assertRaises(ValueError):
+            self.parse(self.disk, self.disk)
+        with self.assertRaisesRegex(ValueError, "uefi_required"):
+            plan.inventory('{"ok":false,"code":"uefi_required"}')

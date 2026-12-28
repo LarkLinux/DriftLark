@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Install Driftlark Linux
-Name[uk]=Встановити Driftlark Linux
-Name[ru]=Установить Driftlark Linux
+Name=Install DriftLark Linux (Calamares)
+Name[uk]=Встановити DriftLark Linux (Calamares)
+Name[ru]=Установить DriftLark Linux (Calamares)
 Exec=/usr/bin/driftlark-install
 Icon=driftlark
 Categories=System;

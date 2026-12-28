@@ -33,6 +33,9 @@ class Planning(unittest.TestCase):
     def test_kernel_is_separate(self):
         self.check_change('kernel/config.fragment', 'kernel')
 
+    def test_larkinstall(self):
+        self.check_change('installer/larkinstall/plan.py', 'installer rootfs iso')
+
     def test_installer_settings(self):
         self.check_change('installer/settings.conf', 'installer rootfs iso')
 
