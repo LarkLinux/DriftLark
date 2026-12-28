@@ -172,6 +172,18 @@ class Maintenance(unittest.TestCase):
             admin.recover("repair-packages")
             run.assert_called_once_with(admin.UPDATES, "repair")
 
+    def test_batch_services(self):
+        text = ("Id=cups.service\nLoadState=not-found\nActiveState=inactive\n\n"
+                "Id=NetworkManager.service\nActiveState=active\nLoadState=loaded\n\n"
+                "Id=driftlark-firewall.service\nActiveState=failed\nLoadState=loaded\n")
+        with patch.object(diagnostics, "command", return_value=subprocess.CompletedProcess([], 0, text)) as cmd:
+            states = diagnostics.service_states()
+            self.assertEqual(cmd.call_count, 1)
+            self.assertEqual(states["cups"], "unknown")
+            self.assertEqual(states["NetworkManager"], "active")
+            self.assertEqual(states["driftlark-firewall"], "failed")
+            self.assertEqual(states["bluetooth"], "unknown")
+
     def test_private_report(self):
         result = subprocess.CompletedProcess([], 0, "ssid=private", "")
         with patch.object(diagnostics, "command", return_value=result), \

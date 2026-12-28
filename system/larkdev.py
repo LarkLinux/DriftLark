@@ -6,10 +6,9 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
-import tarfile
 import tempfile
 
-from larkresources import memory
+from larkresources import task_budget
 
 STACKS = (("CMakeLists.txt", "cmake", ["ctest", "--test-dir", "build"]),
           ("Cargo.toml", "cargo", ["cargo", "test"]),
@@ -63,6 +62,7 @@ def export_tree(archive, base):
 
 
 def start(name):
+    import tarfile
     dest = location(name)
     if dest.exists():
         raise ValueError("session already exists")
@@ -94,7 +94,7 @@ def limits(budget):
     if not budget["ready"]:
         raise ValueError("not enough available RAM; retry after closing other tasks")
     jobs, cap = budget["jobs"], budget["memoryMiB"]
-    return ["/usr/bin/systemd-run", "--user", "--scope", "--quiet", "--collect", "--expand-environment=no",
+    return ["/usr/bin/systemd-run", "--user", "--scope", "--slice=driftlark.slice", "--quiet", "--collect", "--expand-environment=no",
             "-p", f"MemoryHigh={cap * 4 // 5}M", "-p", f"MemoryMax={cap}M",
             "-p", f"CPUQuota={jobs * 100}%", "-p", "TasksMax=256", "--"]
 
@@ -125,7 +125,7 @@ def execute(command, work=None):
         raise ValueError("supply a command after --")
     if os.geteuid() == 0:
         raise PermissionError("run as an ordinary user")
-    budget = memory()["budget"]
+    budget = task_budget()
     scope = limits(budget)
     if work is None:
         return subprocess.run(scope + command, env={**os.environ, **variables(budget["jobs"])}).returncode
@@ -254,7 +254,7 @@ def cli(tool, argv):
             if len(selected) != 1:
                 raise ValueError("check lark dev and select one manifest with --tool")
             return execute(selected[0]["test"])
-        data = {"projects": stacks, "budget": memory()["budget"],
+        data = {"projects": stacks, "budget": task_budget(),
                 "tools": {p: bool(shutil.which(p)) for p in ("git", "systemd-run", "bwrap")}}
     elif os.geteuid() == 0:
         raise PermissionError("use a personal account for agent sessions")

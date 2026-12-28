@@ -1,5 +1,6 @@
 [Unit]
 Description=Refresh trusted package metadata on unmetered connections
+ConditionKernelCommandLine=!boot=live
 After=NetworkManager.service
 
 [Service]
@@ -15,5 +16,8 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictRealtime=yes
 LockPersonality=yes
-Nice=10
+Nice=15
+CPUWeight=20
+IOWeight=20
+MemoryHigh=20%
 IOSchedulingClass=idle

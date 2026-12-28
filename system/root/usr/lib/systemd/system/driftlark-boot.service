@@ -8,6 +8,8 @@ StartLimitBurst=4
 
 [Service]
 Type=oneshot
+# The binary GRUB environment stores newline-separated name=value fields.
+ExecCondition=/usr/bin/grep -aq ^lark_candidate=. /boot/grub/grubenv
 ExecStart=/usr/bin/larkboot settle --confirm
 TimeoutStartSec=20min
 Restart=on-failure

@@ -52,11 +52,21 @@ class FetchTests(unittest.TestCase):
         database = ("Package: driftlark-core\nStatus: hold ok installed\nVersion: 1.2\n\n"
                     "Package: absent\nStatus: deinstall ok config-files\n\n"
                     "Package: linux-base\nStatus: install ok installed\n")
-        with patch.object(fetch, "read", return_value=database):
+        with patch.object(Path, "open", return_value=io.BytesIO(database.encode())):
             self.assertEqual(fetch.packages(), (2, "1.2"))
 
+    def test_streaming_status(self):
+        data = (b"Package: other\nStatus: deinstall ok config-files\n\n"
+                b"Version: 3\nPackage: driftlark-core\nDescription: demo\n"
+                b" Status: not a real field\nStatus: install ok installed")
+        with patch.object(Path, "open", return_value=io.BytesIO(data)):
+            self.assertEqual(fetch.packages(), (1, "3"))
+        with patch.object(Path, "open", side_effect=PermissionError):
+            self.assertEqual(fetch.packages(), (None, None))
+
     def test_missing_data(self):
-        with patch.object(fetch, "read", return_value=""), patch.object(fetch, "graphics", return_value=[]), \
+        with patch.object(fetch, "packages", return_value=(None, None)), \
+             patch.object(fetch, "read", return_value=""), patch.object(fetch, "graphics", return_value=[]), \
                 patch.object(fetch, "channel", return_value="disabled"), patch.dict(os.environ, SHELL=""):
             data = fetch.inventory()
             self.assertIsNone(data["memory_total_bytes"])

@@ -147,6 +147,7 @@ case "$3" in
         install -Dm644 "$repo/release/apt/driftlark.pref.example" "$security/usr/share/driftlark/driftlark.pref.example"
         ln -s ../lib/driftlark/updates "$security/usr/bin/larkrepo"
         ln -s ../lib/driftlark/updates "$security/usr/bin/driftlark-updates"
+        install -Dm644 "$root_files/usr/lib/systemd/user/driftlark.slice" "$security/usr/lib/systemd/user/driftlark.slice"
         install -d "$security/usr/lib/systemd/system"
         install -m644 "$root_files"/usr/lib/systemd/system/driftlark-* "$security/usr/lib/systemd/system/"
         for script in postinst prerm postrm; do

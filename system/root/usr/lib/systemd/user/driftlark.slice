@@ -1,0 +1,7 @@
+[Unit]
+Description=DriftLark builds and agent workspaces
+
+[Slice]
+CPUWeight=75
+IOWeight=75
+MemoryHigh=60%

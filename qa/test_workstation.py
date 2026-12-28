@@ -36,6 +36,74 @@ class Resources(Folder):
         with self.assertRaises(ValueError):
             dev.limits(hw.budget(1, 300, False, 0))
 
+    def test_nested_limits(self):
+        with patch.object(hw, "PROC", self.root), patch.object(hw, "SYS", self.root):
+            (self.root / "self").mkdir()
+            path = self.root / "self/cgroup"
+            path.write_text("0::/users/tasks")
+            parent = self.root / "fs/cgroup/users"
+            child = parent / "tasks"
+            child.mkdir(parents=True)
+            (parent / "memory.high").write_text(str(2048 << 20))
+            (parent / "memory.current").write_text(str(1024 << 20))
+            (child / "memory.max").write_text("max")
+            (child / "cpu.max").write_text("200000 100000")
+            self.assertEqual(hw.effective_limits(8, 4096), (2, 1024))
+            (parent / "memory.current").write_text(str(2500 << 20))
+            self.assertEqual(hw.effective_limits(8, 4096), (2, 0))
+            path.write_text("0::/../users/tasks")
+            self.assertEqual(hw.effective_limits(8, 4096), (8, 4096))
+
+    def test_perf_snapshot(self):
+        proc = self.root / "proc"
+        proc.mkdir()
+        (proc / "meminfo").write_text("MemTotal: 2097152 kB\nMemAvailable: 1048576 kB\n")
+        device = self.root / "block/zram0"
+        device.mkdir(parents=True)
+        (device / "disksize").write_text(str(1024 << 20))
+        (device / "mm_stat").write_text("268435456 12345678 67108864 0 0 0")
+        info = "UserspaceTimestampMonotonic=2000\nFinishTimestampMonotonic=7502000\n"
+        with patch.object(hw, "PROC", proc), patch.object(hw, "SYS", self.root), \
+             patch.object(os, "sched_getaffinity", return_value={0, 1}, create=True), \
+             patch.object(hw.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, info)) as call:
+            report = hw.performance()
+            self.assertEqual(report["userspaceBootMs"], 7500)
+            self.assertEqual(report["zramAllocatedMiB"], 64)
+            self.assertEqual(report["zramDataMiB"], 256)
+            self.assertEqual(report["zramMiB"], 1024)
+            self.assertIsNone(report["pressure10"]["memory"])
+            call.side_effect = OSError
+            self.assertIsNone(hw.performance()["userspaceBootMs"])
+
+    def test_fresh_auto_refresh_no_side_effects(self):
+        with patch.object(updates, "lock", contextlib.nullcontext), \
+             patch.object(os, "geteuid", return_value=0, create=True), \
+             patch.object(updates, "auto_defer", return_value="fresh"), \
+             patch.object(updates, "recorded", return_value=0) as record, \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(updates.main(["refresh-auto"]), 0)
+            record.assert_not_called()
+            self.assertEqual(updates.main(["refresh"]), 0)
+            record.assert_called_once()
+
+    def test_background_budget(self):
+        with patch.object(updates, "TIMESTAMP", self.root / "stamp"), \
+             patch.object(updates, "on_adequate_power", return_value=False) as power, \
+             patch.object(hw, "memory_load", return_value=(2048, 0)) as load:
+            policy = {"min_battery_percent": 30}
+            self.assertEqual(updates.auto_defer(policy), "battery")
+            load.assert_not_called()
+            power.return_value = True
+            self.assertIsNone(updates.auto_defer(policy))
+            for sample in ((511, 0), (2048, 5)):
+                load.return_value = sample
+                self.assertEqual(updates.auto_defer(policy), "memory")
+            updates.TIMESTAMP.touch()
+            with patch.object(updates.time, "time", return_value=updates.TIMESTAMP.stat().st_mtime + 60):
+                self.assertEqual(updates.auto_defer(policy), "fresh")
+            with patch.object(updates.time, "time", return_value=updates.TIMESTAMP.stat().st_mtime + 72000):
+                self.assertEqual(updates.auto_defer(policy), "memory")
+
     def test_zram(self):
         file = self.root / "systemd/90-larkmemory.conf"
         with patch.object(hw, "ZRAM", file):
@@ -180,6 +248,7 @@ class Agent(Folder):
         self.assertNotIn("--share-net", cmd)
         self.assertEqual(cmd.count("--bind"), 1)
         self.assertNotIn("SSH_AUTH_SOCK", cmd)
+        self.assertIn("--slice=driftlark.slice", dev.limits(hw.budget(3, 4096, False, 0)))
         self.assertIn("CPUQuota=200%", dev.limits(hw.budget(3, 4096, False, 0)))
 
     def test_unsafe_archive(self):

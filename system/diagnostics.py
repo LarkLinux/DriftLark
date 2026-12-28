@@ -27,6 +27,21 @@ def state(unit):
     return value if value in UNIT_STATES else "unknown"
 
 
+def service_states():
+    # Pair names with states rather than relying on systemctl output order.
+    states = dict.fromkeys(UNITS, "unknown")
+    result = command("/usr/bin/systemctl", "show", "--property=Id,ActiveState,LoadState",
+                     *(unit + ".service" for unit in UNITS))
+    if result:
+        for block in result.stdout.split("\n\n"):
+            fields = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+            unit = fields.get("Id", "").removesuffix(".service")
+            status = fields.get("ActiveState")
+            if unit in states and fields.get("LoadState") == "loaded" and status in UNIT_STATES:
+                states[unit] = status
+    return states
+
+
 def release():
     candidate = Path("/proc/sys/kernel/osrelease").read_text().strip()
     return candidate if re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,3}(?:-[A-Za-z0-9.+]+)*", candidate) else "unknown"
@@ -70,7 +85,7 @@ def health():
     errors, warnings = [], []
     packages = {"audit": None if audit is None else audit.returncode == 0 and not audit.stdout.strip(),
                 "dependencies": None if dependencies is None else dependencies.returncode == 0}
-    services = {unit: state(unit) for unit in UNITS}
+    services = service_states()
     for name, ok in packages.items():
         if ok is not True:
             (errors if ok is False else warnings).append("packages." + name)
@@ -153,7 +168,7 @@ def main():
         "kernelRelease": release(),
         "uefi": Path("/sys/firmware/efi").is_dir(),
         "secureBoot": secure_boot(),
-        "services": {unit: state(unit) for unit in UNITS},
+        "services": service_states(),
         "firmwareFailureCount": firmware_failures(),
         "lastInstallCheckpoint": last_install_checkpoint(),
     }

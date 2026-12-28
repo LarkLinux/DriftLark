@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """DriftLark system overview for terminals and scripts."""
 import argparse
-from itertools import zip_longest
+from itertools import chain, zip_longest
 import json
 import os
 from pathlib import Path
@@ -72,18 +72,32 @@ def graphics():
         return []
 
 
-def packages():
+def packages(path=Path("/var/lib/dpkg/status")):
+    # Skip descriptions, file lists and unrelated fields without decoding them.
     count, core = 0, None
-    status = read("/var/lib/dpkg/status")
-    for record in status.split("\n\n"):
-        if not record.startswith("Package: "):
-            continue
-        data = fields(record, ":")
-        if data.get("Status", "").split()[-2:] == ["ok", "installed"]:
-            count += 1
-            if data["Package"] == "driftlark-core":
-                core = data.get("Version")
-    return count if status else None, core
+    name = version = None
+    installed = False
+    try:
+        with path.open("rb") as stream:
+            for line in chain(stream, (b"\n",)):
+                if line[0] not in b"PSV\r\n":
+                    continue
+                if line in (b"\n", b"\r\n"):
+                    if name and installed:
+                        count += 1
+                        if name == b"driftlark-core":
+                            core = version
+                    name = version = None
+                    installed = False
+                elif line.startswith(b"Package:"):
+                    name = line[8:].strip()
+                elif line.startswith(b"Status:"):
+                    installed = line.split()[-2:] == [b"ok", b"installed"]
+                elif line.startswith(b"Version:"):
+                    version = line[8:].strip().decode("ascii", "replace")
+            return count if stream.tell() else None, core
+    except OSError:
+        return None, None
 
 
 def channel():

@@ -9,6 +9,7 @@ import subprocess
 import repository
 
 SYS = Path("/sys")
+PROC = Path("/proc")
 ZRAM = Path("/etc/systemd/zram-generator.conf.d/90-larkmemory.conf")
 HEADER = "# Managed by LarkMemory\n"
 PROFILES = {"eco": ("power", "balance_power"), "balanced": ("balance_performance", "balance_power"),
@@ -43,17 +44,94 @@ def budget(cpus, available, on_battery, pressure):
                 onBattery=on_battery, pressure10=pressure)
 
 
+def meminfo():
+    return {k: int(n) // 1024 for k, n in re.findall(
+        r"^(\w+):\s+(\d+) kB", (PROC / "meminfo").read_text(), re.M)}
+
+
+def pressure10(kind):
+    match = re.search(r"^some avg10=(\d+(?:\.\d+)?)", value(PROC / "pressure" / kind), re.M)
+    return float(match[1]) if match else None
+
+
+def memory_load():
+    return meminfo()["MemAvailable"], pressure10("memory") or 0
+
+
+def effective_limits(cpus, available):
+    """Respect nested cgroup v2 quotas as well as process affinity."""
+    root = SYS / "fs/cgroup"
+    for line in value(PROC / "self/cgroup").splitlines():
+        if not line.startswith("0::/"):
+            continue
+        rel = Path(line[4:])
+        if rel.anchor or ".." in rel.parts:
+            break
+        group = root
+        for part in rel.parts:
+            group = group / part
+            quota = value(group / "cpu.max").split()
+            if len(quota) == 2 and all(n.isdecimal() for n in quota) and int(quota[1]):
+                cpus = min(cpus, max(1, int(quota[0]) // int(quota[1])))
+            limits = [v for name in ("memory.max", "memory.high")
+                      if (v := value(group / name)).isdecimal()]
+            if limits:
+                used = value(group / "memory.current")
+                if used.isdecimal():
+                    room = max(0, min(map(int, limits)) - int(used))
+                    available = min(available, room // 2**20)
+        break
+    return cpus, available
+
+
+def task_budget(load=None):
+    available, pressure = memory_load() if load is None else load
+    cpus, room = effective_limits(len(os.sched_getaffinity(0)), available)
+    return dict(budget(cpus, room, battery(), pressure), usableMiB=room, cpuCount=cpus)
+
+
 def memory():
-    fields = {k: int(n) // 1024 for k, n in re.findall(
-        r"^(\w+):\s+(\d+) kB", Path("/proc/meminfo").read_text(), re.M)}
-    pressure = re.search(r"some avg10=(\d+(?:\.\d+)?)", value(Path("/proc/pressure/memory")))
-    cpus = len(os.sched_getaffinity(0))
+    fields = meminfo()
     available = fields["MemAvailable"]
+    capacity = original = allocated = 0
+    measured = False
+    for device in (SYS / "block").glob("zram[0-9]*"):
+        capacity += int(value(device / "disksize") or 0)
+        stats = value(device / "mm_stat").split()
+        if len(stats) >= 3 and stats[0].isdecimal() and stats[2].isdecimal():
+            original += int(stats[0])
+            allocated += int(stats[2])
+            measured = True
     return dict(totalMiB=fields["MemTotal"], availableMiB=available,
                 swapUsedMiB=fields.get("SwapTotal", 0) - fields.get("SwapFree", 0),
-                zramMiB=sum(int(value(d) or 0) for d in (SYS / "block").glob("zram*/disksize")) // 2**20,
+                zramMiB=capacity // 2**20,
+                zramAllocatedMiB=allocated // 2**20 if measured else None,
+                zramDataMiB=original // 2**20 if measured else None,
                 nextBoot=value(ZRAM) or "distribution default",
-                budget=budget(cpus, available, battery(), float(pressure[1]) if pressure else 0))
+                budget=task_budget((available, pressure10("memory") or 0)))
+
+
+def performance():
+    """One local snapshot. Never start a sampler or enumerate user processes."""
+    data = memory()
+    data["pressure10"] = {k: pressure10(k) for k in ("cpu", "memory", "io")}
+    data["slicesMiB"] = {}
+    for name in ("system.slice", "user.slice"):
+        size = value(SYS / "fs/cgroup" / name / "memory.current")
+        data["slicesMiB"][name] = int(size) // 2**20 if size.isdecimal() else None
+    data["userspaceBootMs"] = None
+    try:
+        result = subprocess.run(["/usr/bin/systemctl", "show",
+                                 "--property=UserspaceTimestampMonotonic,FinishTimestampMonotonic"],
+                                text=True, capture_output=True, timeout=3, env=ENV)
+        times = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+        start = int(times["UserspaceTimestampMonotonic"])
+        end = int(times["FinishTimestampMonotonic"])
+        if not result.returncode and 0 < start < end:
+            data["userspaceBootMs"] = (end - start) // 1000
+    except (OSError, subprocess.TimeoutExpired, KeyError, ValueError):
+        pass
+    return data
 
 
 def configure_memory(profile):
@@ -159,7 +237,10 @@ def drivers(release):
 
 def cli(tool, argv, api):
     parser = argparse.ArgumentParser(prog="lark " + tool, allow_abbrev=False)
-    if tool == "drivers":
+    if tool == "perf":
+        parser.parse_args(argv)
+        result = performance()
+    elif tool == "drivers":
         parser.add_argument("--kernel", default=os.uname().release)
         result = drivers(parser.parse_args(argv).kernel)
     else:

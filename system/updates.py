@@ -25,8 +25,10 @@ def unmetered():
     result = run("/usr/bin/busctl", "--system", "get-property", "org.freedesktop.NetworkManager",
                  "/org/freedesktop/NetworkManager", "org.freedesktop.NetworkManager", "Metered", capture=True)
     # NetworkManager NM_METERED_NO is 2. Unknown and guessed connections require consent.
+    if result.returncode or result.stdout.strip() != "u 2":
+        return False
     online = run("/usr/bin/nmcli", "-t", "-f", "STATE", "general", capture=True)
-    return result.returncode == 0 and result.stdout.strip() == "u 2" and online.stdout.strip() == "connected"
+    return online.returncode == 0 and online.stdout.strip() == "connected"
 
 
 def on_adequate_power(minimum=30):
@@ -123,6 +125,23 @@ def lock():
     with open("/run/driftlark-update.lock", "a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield
+
+
+def auto_defer(policy):
+    # Called under the update lock. A successful manual refresh counts too.
+    try:
+        age = time.time() - TIMESTAMP.stat().st_mtime
+        if 0 <= age < 20 * 3600:
+            return "fresh"
+    except FileNotFoundError:
+        pass
+    if not on_adequate_power(policy["min_battery_percent"]):
+        return "battery"
+    import larkresources
+    available, pressure = larkresources.memory_load()
+    if available < 512 or pressure >= 5:
+        return "memory"
+    return None
 
 
 def refresh():
@@ -253,6 +272,17 @@ def main(argv=None):
         raise ValueError("administrator_required")
     if args.command == "refresh-auto" and args.allow_metered:
         raise ValueError("automatic_refresh_requires_unmetered_network")
+    if args.command == "refresh-auto":
+        try:
+            with lock():
+                reason = auto_defer(policy)
+                if reason:
+                    print("Metadata refresh deferred:", reason)
+                    return 0
+                return recorded(args, policy)
+        except BlockingIOError:
+            print("Metadata refresh deferred: update in progress")
+            return 0
     with lock():
         return recorded(args, policy)
 

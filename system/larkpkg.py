@@ -123,7 +123,8 @@ def apply(api, args, policy):
 def cli(argv, api):
     parser = argparse.ArgumentParser(prog="lark", allow_abbrev=False)
     commands = parser.add_subparsers(dest="action", required=True)
-    groups = {"dev": "inspect a project or run a resource-limited task",
+    groups = {"perf": "report boot time, resource pressure and memory use",
+              "dev": "inspect a project or run a resource-limited task",
               "agent": "create and review an offline agent workspace",
               "drivers": "show device and kernel module candidates",
               "power": "inspect or change CPU energy preferences",

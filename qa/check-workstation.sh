@@ -10,6 +10,7 @@ export HOME="$tmp/home" GIT_CONFIG_NOSYSTEM=1 PYTHONDONTWRITEBYTECODE=1
 mkdir "$HOME" "$tmp/repo"
 ln -s "$repo/system/updates.py" "$tmp/lark"
 lark() { python3 -B "$tmp/lark" "$@"; }
+lark perf | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["totalMiB"] > 0 and "pressure10" in d'
 cd "$tmp/repo"
 git init -q
 echo original > example.txt

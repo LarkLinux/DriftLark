@@ -74,6 +74,17 @@ class BuilderTests(unittest.TestCase):
             else:
                 self.assertIn("ExecStart=/usr/lib/driftlark/updates refresh-auto", data)
 
+    def test_background_units(self):
+        units = ROOT / "system/root/usr/lib/systemd/system"
+        for kind in ("timer", "service"):
+            text = (units / ("driftlark-refresh." + kind)).read_text()
+            self.assertIn("ConditionKernelCommandLine=!boot=live", text)
+        timer = (units / "driftlark-refresh.timer").read_text()
+        self.assertIn("OnUnitActiveSec=6h", timer)
+        self.assertNotIn("OnCalendar", timer)
+        service = (units / "driftlark-boot.service").read_text()
+        self.assertIn("ExecCondition=/usr/bin/grep -aq ^lark_candidate=. /boot/grub/grubenv", service)
+
     def test_firewall_cache_owner(self):
         original = larkbuild.digest
         before = larkbuild.fingerprints(larkbuild.SYSTEM)
