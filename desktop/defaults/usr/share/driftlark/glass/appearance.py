@@ -36,17 +36,22 @@ class Settings(Window):
         QShortcut(QKeySequence('Ctrl+F'),self,activated=search.setFocus)
         self.nav.addWidget(search)
         self.group=QButtonGroup(self)
-        links=[]
-        for caption,sym,item in [('Система','computer','kcm_about-distro'),('Сеть','network-wireless','kcm_networkmanagement'),('Bluetooth','preferences-system-bluetooth','kcm_bluetooth'),('Звук','audio-volume-high','kcm_pulseaudio'),('Внешний вид','applications-graphics',''),('Уведомления','preferences-desktop-notification','kcm_notifications'),('Клавиатура','input-keyboard','kcm_keyboard'),('Питание','battery','kcm_powerdevilprofilesconfig')]:
-            b=self.link(caption,sym,lambda k=item,n=caption:self.page(k,n))
-            links.append(b)
+        self.search=search
+        self.sections={}
+        for key,caption,sym in [
+            ('system','Система','computer'), ('network','Сеть','network-wireless'),
+            ('bluetooth','Bluetooth','preferences-system-bluetooth'), ('audio','Звук','audio-volume-high'),
+            ('appearance','Внешний вид','applications-graphics'), ('spaces','Рабочие столы','computer'),
+            ('notifications','Уведомления','preferences-desktop-notification'),
+            ('keyboard','Клавиатура','input-keyboard'), ('power','Питание','battery')]:
+            b=self.link(caption,sym,lambda k=key:self.open_section(k))
+            self.sections[key]=b
             b.setCheckable(True)
             self.group.addButton(b)
-            if not item:
-                b.setChecked(True)
-        search.textChanged.connect(lambda t:[b.setVisible(t.casefold() in b.text().casefold()) for b in links])
+            b.setChecked(key=='appearance')
+        search.textChanged.connect(self.filter_sections)
+        search.returnPressed.connect(self.open_first)
         self.nav.addStretch()
-        self.link('Все настройки','configure',lambda:spawn('systemsettings'))
         inner=QWidget()
         self.stack=QStackedWidget()
         self.body.addWidget(self.stack,1)
@@ -123,19 +128,33 @@ class Settings(Window):
                                            lambda val:self.change('dockBottom',val)))
         v.addStretch()
         self.fit()
-    def page(self,key,name):
+    def filter_sections(self,text):
+        for button in self.sections.values():
+            button.setVisible(text.strip().casefold() in button.text().casefold())
+
+    def open_first(self):
+        for key,button in self.sections.items():
+            if not button.isHidden():
+                self.open_section(key)
+                break
+
+    def open_section(self,key):
         import platform,shutil
         from center import run
-        self.heading.setText(name)
+        self.search.clear()
+        self.sections[key].setChecked(True)
+        self.heading.setText(self.sections[key].text().strip())
         if self.stack.count()>1:
             old=self.stack.widget(1)
             self.stack.removeWidget(old)
             old.deleteLater()
-        if not key:
+        if key=='appearance':
+            self.stack.setCurrentIndex(0)
             return
         content=QWidget()
-        self.stack.addWidget(content)
-        self.stack.setCurrentWidget(content)
+        page=scroll(content)
+        self.stack.addWidget(page)
+        self.stack.setCurrentWidget(page)
         v=box(content,m=(0,18,10,8),g=15)
         def action(title,fn):
             button=btn(title,fn)
@@ -146,24 +165,24 @@ class Settings(Window):
             w.setWordWrap(True)
             v.addWidget(w)
             return w
-        if name=='Система':
+        if key=='system':
             info('Driftlark Linux')
             info(platform.node()+'   ·   '+platform.machine())
             info('Linux '+platform.release())
             info('Процессоры: '+str(os.cpu_count()))
             info('Свободно на диске: %.1f ГБ'%(shutil.disk_usage('/').free/2**30))
-        if name=='Сеть':
+        if key=='network':
             state=info('Подключения')
             run(content,['nmcli','-t','-f','NAME,DEVICE','connection','show','--active'],lambda s:state.setText(s or 'Нет активных подключений'))
             for mode,title in [('on','Включить Wi-Fi'),('off','Отключить Wi-Fi')]:
                 action(title,lambda m=mode:spawn('nmcli','radio','wifi',m))
-        if name=='Bluetooth':
+        if key=='bluetooth':
             if any(Path('/sys/class/bluetooth').glob('hci*')):
                 for mode,title in [('on','Включить Bluetooth'),('off','Отключить Bluetooth')]:
                     action(title,lambda m=mode:spawn('bluetoothctl','power',m))
             else:
                 info('Адаптер Bluetooth не найден')
-        if name=='Звук':
+        if key=='audio':
             info('Громкость')
             bar=QSlider(Qt.Orientation.Horizontal)
             bar.setRange(0,100)
@@ -172,21 +191,35 @@ class Settings(Window):
             run(content,['pactl','get-sink-volume','@DEFAULT_SINK@'],lambda s:bar.setValue(int(re.search(r'(\d+)%',s)[1])) if '%' in s else None)
             bar.sliderReleased.connect(lambda:spawn('pactl','set-sink-volume','@DEFAULT_SINK@',str(bar.value())+'%'))
             action('Включить или выключить звук',lambda:spawn('pactl','set-sink-mute','@DEFAULT_SINK@','toggle'))
-        if name=='Уведомления' and self.desktop:
+        if key=='notifications' and self.desktop:
             info('Не беспокоить')
-            v.addWidget(Switch(name,pref.value('focus',False,type=bool),self.desktop.inbox.focus))
+            v.addWidget(Switch('Не беспокоить',pref.value('focus',False,type=bool),self.desktop.inbox.focus))
             action('Открыть уведомления',lambda:self.desktop.fly('notices'))
-        if name=='Клавиатура':
+        if key=='keyboard':
             info('Текущая раскладка')
             current=info('—')
             run(content,['setxkbmap','-query'],lambda s:current.setText(s))
-            action('Сочетания клавиш',lambda:spawn('systemsettings','kcm_keys'))
-        if name=='Питание':
+            info('Сочетания клавиш DriftLark')
+            for keys,description in [('Ctrl+F','Поиск'),('Ctrl+W','Закрыть окно'),
+                                     ('Ctrl+L','Путь к папке'),('Ctrl+Shift+N','Создать папку'),
+                                     ('Ctrl+H','Скрытые файлы'),('Alt+↑','На уровень выше')]:
+                info(keys+'    ·    '+description)
+        if key=='spaces':
+            import session
+            ids,active=session.workspaces()
+            if not ids:
+                info('Управление рабочими столами недоступно в этом сеансе.')
+            for number,uid in enumerate(ids,1):
+                action(('✓  ' if uid==active else '')+'Рабочий стол '+str(number),
+                       lambda target=uid:session.set_space(target))
+            if ids and len(ids)<4:
+                action('Добавить рабочий стол',lambda:session.add_space(len(ids)))
+            action('Обновить список',lambda:self.open_section('spaces'))
+        if key=='power':
             import session
             info('Питание от батареи' if any(Path('/sys/class/power_supply').glob('BAT*')) else 'Питание от сети')
             action('Завершение сеанса',session.power)
         v.addStretch()
-        action('Дополнительные настройки  ↗',lambda:spawn('systemsettings',key))
     def fit(self):
         super().fit()
         self.resize(min(self.width(),980),min(self.height(),584))

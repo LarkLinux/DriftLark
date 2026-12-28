@@ -26,7 +26,9 @@ def run():
             w.resize(width, height)
             app.processEvents()
             assert w.viewport.horizontalScrollBar().maximum() == 0, (index, width, w.viewport.widget().minimumSizeHint())
-            assert w.next.isVisible() and w.alternative.isVisible()
+            assert w.next.isVisible()
+            assert not any("calamares" in x.text().lower() for x in
+                           w.findChildren(wizard.ui.QPushButton) + w.findChildren(wizard.QLabel))
             assert w.rect().contains(w.next.geometry())
 
     for uk in (False, True):
@@ -88,10 +90,6 @@ def run():
             assert w.error == "disk_changed_or_in_use"
             assert w.selected is None and w.result is None and not w.next.isEnabled()
             w.go(0)
-    with patch.object(wizard.QMessageBox, "question", return_value=wizard.QMessageBox.StandardButton.No), \
-            patch.object(wizard.QProcess, "startDetached") as launch:
-        w.alternative.click()
-        launch.assert_not_called()
     w.close()
     print("LarkInstall preview checks passed")
 

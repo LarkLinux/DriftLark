@@ -160,6 +160,12 @@ def workspaces():
     except (GLib.Error,KeyError,IndexError):
         return [],None
 
+def add_space(position):
+    args=GLib.Variant('(us)',(position,'Рабочий стол '+str(position+1)))
+    Gio.bus_get_sync(Gio.BusType.SESSION,None).call(
+        'org.kde.KWin','/VirtualDesktopManager','org.kde.KWin.VirtualDesktopManager',
+        'createDesktop',args,None,Gio.DBusCallFlags.NONE,1200,None,None)
+
 def set_space(uid):
     args=GLib.Variant('(ssv)',('org.kde.KWin.VirtualDesktopManager','current',GLib.Variant('s',uid)))
     Gio.bus_get_sync(Gio.BusType.SESSION,None).call('org.kde.KWin','/VirtualDesktopManager','org.freedesktop.DBus.Properties','Set',args,None,Gio.DBusCallFlags.NONE,1200,None,None)

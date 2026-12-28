@@ -1,11 +1,11 @@
-"""LarkInstall Live wizard. Only the independent Calamares launcher can elevate."""
+"""LarkInstall Live wizard. Read-only installation planning."""
 import json
 import sys
 from pathlib import Path
 
 from PyQt6.QtCore import QProcess, QTimer, Qt, QLocale
 from PyQt6.QtGui import QIcon, QPixmap
-from PyQt6.QtWidgets import QApplication, QWidget, QFrame, QLabel, QMessageBox
+from PyQt6.QtWidgets import QApplication, QWidget, QFrame, QLabel
 import plan
 
 HERE = Path(__file__).resolve().parent
@@ -20,7 +20,6 @@ from pages import SetupPages
 START, REGION, KEYBOARD, DISK, LAYOUT, ACCOUNT, REVIEW = range(7)
 
 HELPER = "/usr/bin/driftlark-installer-disks"
-FALLBACK = "/usr/bin/driftlark-install"
 LOGO = Path("/usr/share/pixmaps/driftlark.png")
 if not LOGO.exists():
     LOGO = HERE.parents[1] / "artwork/driftlark.png"
@@ -68,8 +67,6 @@ class Installer(SetupPages, ui.Window):
             self.nav.addWidget(b)
             self.steps.append(b)
         self.nav.addStretch()
-        self.alternative = ui.btn("Calamares  ↗", self.fallback)
-        self.nav.addWidget(self.alternative)
         self.mode = ui.label("", 13, True)
         self.tools.addWidget(self.mode, 1)
         self.language = ui.btn("", self.translate)
@@ -192,17 +189,6 @@ class Installer(SetupPages, ui.Window):
             self.error = str(exc)
         self.render()
 
-    def fallback(self):
-        t = self.t
-        answer = QMessageBox.question(self, "Calamares",
-            t("Відкрити окремий інсталятор? Диск і параметри потрібно вибрати там заново.",
-              "Open the separate installer? Select the disk and options again in Calamares."),
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No)
-        if answer == QMessageBox.StandardButton.Yes:
-            if not QProcess.startDetached(FALLBACK, [])[0]:
-                QMessageBox.warning(self, "Calamares", t("Не вдалося запустити Calamares.", "Could not start Calamares."))
-
     def closeEvent(self, event):
         self.clear_form()
         if self.busy:
@@ -227,8 +213,6 @@ class Installer(SetupPages, ui.Window):
         self.back.setText(t("Назад", "Back"))
         self.back.setVisible(self.index > 0)
         self.back.setEnabled(not self.busy)
-        self.alternative.setEnabled(not self.busy)
-        self.alternative.setToolTip(t("Відкрити інсталятор Calamares", "Open Calamares installer"))
         actions = {KEYBOARD: t("Знайти диски", "Find disks"), ACCOUNT: t("Перевірити план", "Review plan"),
                    REVIEW: t("Копіювати план", "Copy plan")}
         self.next.setText(actions.get(self.index, t("Далі","Next")))
@@ -266,10 +250,8 @@ class Installer(SetupPages, ui.Window):
         if self.ram < plan.MIN_RAM:
             self.text(t("Потрібно щонайменше 3,5 GiB доступної системі пам’яті.",
                         "The system needs at least 3.5 GiB of usable RAM."))
-        self.content.addSpacing(6)
-        self.text(t("Готові встановити систему?", "Ready to install?"), 16, True)
-        self.text(t("Відкрийте Calamares зліва. Він окремо запитає, куди встановити DriftLark.",
-                    "Open Calamares on the left. It will ask where to install DriftLark."), 14)
+        self.text(t("Для встановлення відкрийте «Встановити DriftLark Linux» у меню програм Live-сеансу.",
+                    "To install, open “Install DriftLark Linux” in the Live session’s application menu."), 14)
 
     def choose(self):
         t = self.t
@@ -339,8 +321,8 @@ class Installer(SetupPages, ui.Window):
             self.row(t("Назва комп’ютера","Computer name"), user["hostname"])
             self.text(t("Копія містить ім’я, логін і назву комп’ютера. Пароль не копіюється.",
                         "The copy includes your name, username and computer name. It excludes the password."))
-            self.text(t("Диск повторно перевірено. План можна скопіювати як JSON. Calamares не імпортує цей план.",
-                        "Disk rechecked. Copy the plan as JSON for reference. Calamares does not import it."))
+            self.text(t("Диск повторно перевірено. План можна скопіювати як JSON. План не застосовується автоматично.",
+                        "Disk rechecked. Copy the plan as JSON for reference. The plan is not applied automatically."))
         if disk["partitions"]:
             self.text(t("Поточні розділи", "Current partitions"), 15, True)
             for part in disk["partitions"]:

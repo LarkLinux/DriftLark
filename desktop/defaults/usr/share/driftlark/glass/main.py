@@ -107,7 +107,7 @@ class Desktop:
             b.setStyleSheet('padding:0;color:'+('#36d6ff' if uid==active else '#7893b5'))
             self.spacebox.addWidget(b)
         if len(ids)<2:
-            b=btn('⊞',lambda:spawn('systemsettings','kcm_kwin_virtualdesktops'),'Рабочие столы')
+            b=btn('⊞',lambda:self.show('settings','spaces'),'Рабочие столы')
             self.spacebox.addWidget(b)
         self.left.setGeometry(self.area.x()+16,self.area.y()+12,163+max(2,min(4,len(ids)))*24,44)
         print('Workspaces',len(ids))
@@ -123,11 +123,13 @@ class Desktop:
             QDesktopServices.openUrl(QUrl(command))
         else:
             spawn(command)
-    def show(self,key):
+    def show(self,key,section=None):
         self.dismiss()
         if key not in self.windows:
             self.windows[key]={'files':Files,'settings':lambda:Settings(self)}[key]()
         w=self.windows[key]
+        if section:
+            w.open_section(section)
         if w.isMinimized():
             w.showNormal()
         w.present()
@@ -203,6 +205,8 @@ class Desktop:
                 if not hasattr(self,'installed'):
                     self.installed=system.applications()
                 for a in self.installed:
+                    if a.get_id() in ('systemsettings.desktop','org.kde.systemsettings.desktop','systemsettings5.desktop'):
+                        continue
                     name=a.get_display_name()
                     if q.casefold() not in name.casefold():
                         continue

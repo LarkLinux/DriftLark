@@ -58,6 +58,23 @@ def run():
         assert settings.width()==w and settings.height()==h
         assert all(settings.side.rect().contains(b.geometry()) for b in settings.side.findChildren(QPushButton))
         print('QA settings',w,h,settings.minimumSizeHint())
+    import sys
+    from unittest.mock import Mock
+    session=Mock()
+    session.workspaces.return_value=(['one'],'one')
+    with patch.dict(sys.modules, {'session':session}):
+        import center
+        with patch.object(center,'run'), patch('appearance.spawn') as launch:
+            settings.desktop=Mock()
+            for key,button in settings.sections.items():
+                settings.open_section(key)
+                QApplication.processEvents()
+                assert button.isChecked() and settings.heading.text()==button.text().strip()
+                assert settings.stack.currentIndex()==int(key!='appearance')
+            settings.search.setText('Звук')
+            settings.open_first()
+            assert settings.sections['audio'].isChecked() and not settings.search.text()
+            launch.assert_not_called()
     settings.deleteLater()
     print('QA done')
 

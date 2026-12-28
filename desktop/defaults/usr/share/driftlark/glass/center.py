@@ -83,8 +83,7 @@ def controls(shell,col):
     grid.setSpacing(9)
     col.addLayout(grid)
     def module(name):
-        shell.dismiss()
-        spawn('systemsettings',name)
+        shell.show('settings',name)
     def tile(index,text,ico,fn,active=False):
         b=btn(text,fn,text,ico,28)
         b.setCheckable(True)
@@ -93,8 +92,8 @@ def controls(shell,col):
         b.setMinimumHeight(74)
         grid.addWidget(b,index//2,index%2)
         return b
-    wifi=tile(0,'Wi-Fi','network-wireless',lambda:module('kcm_networkmanagement'))
-    bt=tile(1,'Bluetooth','preferences-system-bluetooth',lambda:module('kcm_bluetooth'))
+    wifi=tile(0,'Wi-Fi','network-wireless',lambda:module('network'))
+    bt=tile(1,'Bluetooth','preferences-system-bluetooth',lambda:module('bluetooth'))
     def ssid(value):
         current=next((a[4:] for a in value.splitlines() if a.startswith('yes:')),None)
         wifi.setChecked(bool(current))
@@ -107,7 +106,7 @@ def controls(shell,col):
         if shutil.which('rfkill'):
             spawn('rfkill','block' if plane.isChecked() else 'unblock','all')
         else:
-            module('kcm_networkmanagement')
+            module('network')
     plane=tile(3,'Авиарежим','airplane',flight)
     if shutil.which('rfkill'):
         run(panel,['rfkill','-rn','-o','SOFT'],lambda v:plane.setChecked(bool(v) and all(x=='blocked' for x in v.splitlines())))
@@ -165,7 +164,7 @@ def controls(shell,col):
     col.addLayout(foot)
     battery=next(Path('/sys/class/power_supply').glob('BAT*/capacity'),None)
     foot.addWidget(label(battery.read_text().strip()+' %' if battery else 'Питание от сети'),1)
-    for tip,ico,fn in [('Звук','audio-volume-high',lambda:module('kcm_pulseaudio')),('Заблокировать','system-lock-screen',system.lock_screen),('Питание','system-shutdown',system.power)]:
+    for tip,ico,fn in [('Звук','audio-volume-high',lambda:module('audio')),('Заблокировать','system-lock-screen',system.lock_screen),('Питание','system-shutdown',system.power)]:
         if tip=='Заблокировать' and os.getenv('DRIFT_DEV'):
             continue
         foot.addWidget(btn('',lambda cb=fn:(shell.dismiss(),cb()),tip,ico,24))
