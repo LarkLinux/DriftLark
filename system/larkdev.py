@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from larkresources import task_budget
@@ -26,6 +27,64 @@ def discover(root):
              "test": test} for marker, tool, test in STACKS if (root / marker).is_file()]
 
 
+TOOL_PACKAGES = {"cmake": ["cmake", "build-essential"], "make": ["build-essential"],
+                 "cargo": ["cargo", "rustc"], "go": ["golang-go"],
+                 "python3": ["python3", "python3-venv"], "npm": ["nodejs", "npm"]}
+
+
+def tasks(root):
+    path = root / ".lark.toml"
+    if path.is_symlink():
+        raise ValueError("refusing linked task file")
+    if not path.exists():
+        return {}
+    if not path.is_file() or path.stat().st_size > 32768:
+        raise ValueError("invalid task file")
+    import tomllib
+    config = tomllib.loads(path.read_text(encoding="utf-8"))
+    commands = config.get("tasks")
+    if set(config) != {"tasks"} or not isinstance(commands, dict) or not 1 <= len(commands) <= 32:
+        raise ValueError("expected a [tasks] table with 1 to 32 commands")
+    for key, cmd in commands.items():
+        if (not re.fullmatch("[a-z][a-z0-9_-]{0,31}", key)
+                or not isinstance(cmd, list) or not 1 <= len(cmd) <= 64
+                or not all(isinstance(a, str) and a.isprintable() for a in cmd)
+                or not cmd[0] or cmd[0].startswith("-")):
+            raise ValueError("tasks must be named argument arrays")
+    return commands
+
+
+def test_command(root, tool=None):
+    if not tool:
+        default = tasks(root).get("test")
+        if default:
+            return default
+    selected = [s for s in discover(root) if not tool or s["tool"] == tool]
+    if len(selected) != 1:
+        raise ValueError("select one manifest with --tool or define tasks.test in .lark.toml")
+    return selected[0]["test"]
+
+
+def init_tasks(root, tool):
+    if tool:
+        if tool not in TOOL_PACKAGES:
+            raise ValueError("choose a supported tool: " + ", ".join(TOOL_PACKAGES))
+        cmd = next(command for _, name, command in STACKS if tool == name)
+    else:
+        cmd = test_command(root)
+    with (root / ".lark.toml").open("x", encoding="utf-8", newline="\n") as stream:
+        stream.write("[tasks]\ntest = " + json.dumps(cmd) + "\n")
+    return {"created": ".lark.toml", "test": cmd}
+
+
+def excluded(path):
+    return any(part.lower() in (".git", ".ssh", ".gnupg", ".aws", ".npmrc", ".netrc",
+                                "id_rsa", "id_ed25519", "id_ecdsa", "credentials.json")
+               or part.lower().startswith(".env")
+               or part.lower().endswith((".key", ".pem", ".p12", ".pfx"))
+               for part in path.parts)
+
+
 def location(name):
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}", name):
         raise ValueError("use a short session name with letters, numbers, - or _")
@@ -43,10 +102,7 @@ def export_tree(archive, base):
             raise ValueError("invalid archive path")
         if member.isdir():
             continue
-        if (not member.isfile() or not path.parts or any(
-                p.lower() in (".git", ".ssh", ".gnupg", ".aws", ".npmrc", ".netrc", "id_rsa", "id_ed25519")
-                or p.lower().startswith(".env") or p.lower().endswith((".key", ".pem", ".p12", ".pfx"))
-                for p in path.parts)):
+        if not member.isfile() or not path.parts or excluded(path):
             skipped += 1
             continue
         size += member.size
@@ -190,7 +246,7 @@ def validate_tree(path):
             raise ValueError("missing session")
         size = 0
         for index, item in enumerate(folder.rglob("*")):
-            if (item.is_symlink() or item.name.lower() == ".git" or
+            if (item.is_symlink() or excluded(Path(item.name)) or
                     not (item.is_file() or item.is_dir())):
                 raise ValueError("unsupported file in session")
             size += item.stat().st_size if item.is_file() else 0
@@ -198,7 +254,49 @@ def validate_tree(path):
                 raise ValueError("session too large to review")
 
 
-def review(path, action, confirm=False):
+def patch_id(path):
+    import hashlib
+    with tempfile.TemporaryFile() as fp:
+        code = subprocess.run(patch_command(), cwd=path, env=git_env(path), stdout=fp).returncode
+        if code not in (0, 1):
+            raise ValueError("cannot fingerprint session")
+        fp.seek(0)
+        return hashlib.file_digest(fp, "sha256").hexdigest()
+
+
+def test_session(path, tool=None):
+    # Use the committed task definition. Build products never enter the reviewed patch.
+    validate_tree(path)
+    cmd = test_command(path / "base", tool)
+    before = patch_id(path)
+    needed = sum(f.stat().st_size for f in (path / "work").rglob("*") if f.is_file())
+    if shutil.disk_usage(path).free < needed + 128 * 1024**2:
+        raise ValueError("insufficient disk space for a disposable test copy")
+    record = path / "test.json"
+    record.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(dir=path) as tmp:
+        folder = Path(tmp) / "work"
+        shutil.copytree(path / "work", folder)
+        rc = execute(cmd, folder)
+    validate_tree(path)
+    if patch_id(path) != before:
+        raise ValueError("workspace changed during testing")
+    result = {"command": cmd, "exitCode": rc, "patch": before}
+    with record.open("x", encoding="utf-8") as stream:
+        json.dump(result, stream)
+    print(json.dumps(result))
+    return rc if rc >= 0 else 128 - rc
+
+
+def test_report(path):
+    file = path / "test.json"
+    if not file.is_file() or file.is_symlink():
+        return None
+    data = json.loads(file.read_text(encoding="utf-8"))
+    return dict(data, current=data["patch"] == patch_id(path))
+
+
+def review(path, action, confirm=False, require_tested=False):
     validate_tree(path)
     env = git_env(path)
     if action != "apply":
@@ -218,6 +316,15 @@ def review(path, action, confirm=False):
             return 0
         if code != 1:
             raise ValueError("cannot read workspace changes")
+        if require_tested:
+            import hashlib
+            record = path / "test.json"
+            if not record.is_file() or record.is_symlink():
+                raise ValueError("run lark agent test first")
+            result = json.loads(record.read_text(encoding="utf-8"))
+            fp.seek(0)
+            if result["exitCode"] != 0 or result["patch"] != hashlib.file_digest(fp, "sha256").hexdigest():
+                raise ValueError("current patch has no passing test; rerun lark agent test")
         for mode in (["--check", "--apply"] if confirm else ["--check"]):
             fp.seek(0)
             subprocess.run([GIT, "apply", "-p2", mode, "-"], cwd=root, env=env, stdin=fp, check=True)
@@ -231,33 +338,58 @@ def cli(tool, argv):
     run = ops.add_parser("run")
     if tool == "agent":
         ops.add_parser("list")
+        ops.add_parser("models")
+        for mode in ("ask", "edit"):
+            change = ops.add_parser(mode, allow_abbrev=False)
+            change.add_argument("name")
+            change.add_argument("--model", required=True)
+            change.add_argument("--file", required=True, help="one session file, up to 16 KiB")
+            change.add_argument("--prompt", required=True, help="task text or - to read from stdin")
+        check = ops.add_parser("test", allow_abbrev=False)
+        check.add_argument("name")
+        check.add_argument("--tool")
+        ops.add_parser("status").add_argument("name")
         ops.add_parser("compare").add_argument("names", nargs=2)
         for action in ("start", "stat", "diff", "apply", "drop"):
-            cmd = ops.add_parser(action)
+            cmd = ops.add_parser(action, allow_abbrev=False)
             cmd.add_argument("name")
             if action == "apply":
+                cmd.add_argument("--require-tested", action="store_true")
                 cmd.add_argument("--confirm", action="store_true")
             if action == "drop":
                 cmd.add_argument("--confirm", action="store_true", required=True)
         run.add_argument("name")
     else:
         ops.add_parser("doctor")
+        ops.add_parser("init").add_argument("--tool")
+        ops.add_parser("task").add_argument("name")
         ops.add_parser("test").add_argument("--tool")
     run.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     if tool == "dev":
         if args.action == "run":
             return execute(args.command)
-        stacks = discover(Path.cwd())
+        root = Path.cwd()
         if args.action == "test":
-            selected = [s for s in stacks if not args.tool or s["tool"] == args.tool]
-            if len(selected) != 1:
-                raise ValueError("check lark dev and select one manifest with --tool")
-            return execute(selected[0]["test"])
-        data = {"projects": stacks, "budget": task_budget(),
-                "tools": {p: bool(shutil.which(p)) for p in ("git", "systemd-run", "bwrap")}}
+            return execute(test_command(root, args.tool))
+        if args.action == "task":
+            command = tasks(root).get(args.name)
+            if not command:
+                raise ValueError("unknown task; run lark dev to list tasks")
+            return execute(command)
+        if args.action == "init":
+            data = init_tasks(root, args.tool)
+        else:
+            stacks = discover(root)
+            missing = {p for s in stacks if not s["available"] for p in TOOL_PACKAGES[s["tool"]]}
+            data = {"projects": stacks, "tasks": tasks(root), "budget": task_budget(),
+                    "suggestedPackages": sorted(missing),
+                    "tools": {p: bool(shutil.which(p)) for p in ("git", "systemd-run", "bwrap", "ollama")}}
     elif os.geteuid() == 0:
         raise PermissionError("use a personal account for agent sessions")
+    elif args.action == "models":
+        import larkagent
+        data = larkagent.models()
     elif args.action == "compare":
         import contextlib
         import fcntl
@@ -275,7 +407,7 @@ def cli(tool, argv):
     else:
         import fcntl
         path = location(args.name)
-        if not (path / "session.json").is_file():
+        if not (path / "session.json").is_file() or (path / "session.json").is_symlink():
             raise ValueError("unknown session")
         with (path / "session.json").open() as handle:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -286,6 +418,21 @@ def cli(tool, argv):
                     raise ValueError("session mismatch")
                 shutil.rmtree(path)
                 return 0
-            return review(path, args.action, getattr(args, "confirm", False))
+            if args.action == "test":
+                return test_session(path, args.tool)
+            if args.action == "status":
+                changed = sorted(changes(path))
+                data = {"session": json.load(handle), "test": test_report(path), "changed": changed}
+            elif args.action in ("ask", "edit"):
+                import larkagent
+                validate_tree(path)
+                if excluded(Path(args.file)):
+                    raise ValueError("excluded session file")
+                prompt = sys.stdin.read(4097) if args.prompt == "-" else args.prompt
+                operation = larkagent.edit if args.action == "edit" else larkagent.ask
+                data = operation(path / "work", args.file, args.model, prompt)
+            else:
+                return review(path, args.action, getattr(args, "confirm", False),
+                              getattr(args, "require_tested", False))
     print(json.dumps(data, indent=2))
     return 0

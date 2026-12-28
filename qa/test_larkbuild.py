@@ -49,7 +49,7 @@ class Planning(unittest.TestCase):
         self.check_change("system/root/usr/lib/systemd/user/driftlark.slice", "security rootfs iso")
 
     def test_workstation(self):
-        for module in ("larkkernel", "larkresources", "larkdev", "larkcheckpoints"):
+        for module in ("larkkernel", "larkresources", "larkdev", "larkagent", "larkcheckpoints"):
             self.check_change("system/" + module + ".py", "security rootfs iso")
 
     def test_pkg(self):

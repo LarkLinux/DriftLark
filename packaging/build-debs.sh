@@ -136,7 +136,7 @@ case "$3" in
         install -Dm644 "$repo/system/larkramfs.py" "$security/usr/lib/driftlark/larkramfs.py"
         install -Dm644 "$repo/system/bootcheck.py" "$security/usr/lib/driftlark/bootcheck.py"
         install -Dm644 "$repo/system/maintenance.py" "$security/usr/lib/driftlark/maintenance.py"
-        for module in larkkernel larkresources larkdev larkcheckpoints; do
+        for module in larkkernel larkresources larkdev larkagent larkcheckpoints; do
             install -Dm644 "$repo/system/$module.py" "$security/usr/lib/driftlark/$module.py"
         done
         install -Dm644 "$repo/system/larkpkg.py" "$security/usr/lib/driftlark/larkpkg.py"

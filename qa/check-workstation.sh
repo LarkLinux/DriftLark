@@ -28,7 +28,8 @@ assert all(name == "lo" for _,name in socket.if_nameindex())
 assert Path("example.txt").read_text().strip() == "original"
 Path("example.txt").write_text("changed\n")
 PY
-git add -f example.txt .env agent.py
+printf '%s\n' '[tasks]' 'test = ["grep", "-qx", "changed", "example.txt"]' > .lark.toml
+git add -f example.txt .env agent.py .lark.toml
 git -c user.name=Test -c user.email=test@localhost commit -qm fixture
 export LARK_TEST_SECRET=dummy
 lark dev run -- /usr/bin/python3 -c '
@@ -42,9 +43,11 @@ lark agent start smoke
 lark agent run smoke -- /usr/bin/python3 agent.py
 grep -qx original example.txt
 lark agent stat smoke
-lark agent apply smoke
+lark agent test smoke
+lark agent status smoke
+lark agent apply smoke --require-tested
 grep -qx original example.txt
-lark agent apply smoke --confirm
+lark agent apply smoke --require-tested --confirm
 grep -qx changed example.txt
 lark agent drop smoke --confirm
 echo "Workstation smoke test passed."

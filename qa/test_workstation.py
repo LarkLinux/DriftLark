@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "system"))
 import larkcheckpoints as cp
 import larkresources as hw
 import larkdev as dev
+import larkagent as agent
 import updates
 import larkpkg
 sys.path.pop(0)
@@ -218,6 +219,77 @@ class Checkpoints(Folder):
 
 
 class Agent(Folder):
+    def test_project_tasks(self):
+        dev.init_tasks(self.root, "python3")
+        self.assertEqual(dev.test_command(self.root), ["python3", "-m", "unittest", "discover"])
+        with self.assertRaises(FileExistsError):
+            dev.init_tasks(self.root, "go")
+        file = self.root / ".lark.toml"
+        with contextlib.chdir(self.root), patch.object(dev, "execute", return_value=0) as run:
+            file.write_text('[tasks]\nlint=["tool", "a; b"]')
+            self.assertEqual(dev.cli("dev", ["task", "lint"]), 0)
+            run.assert_called_once_with(["tool", "a; b"])
+            for data in ('[tasks]\ntest="cmd"', '[tasks]\nbad=[]', '[tasks]\ntest=[1]'):
+                file.write_text(data)
+                with self.assertRaises(ValueError):
+                    dev.tasks(self.root)
+
+    def test_local_model_selection(self):
+        response = {"models": [{"name": "coder:7b"}, {"name": "test:cloud"},
+                               {"name": "alias", "remote_host": "remote"}]}
+        with patch.object(agent, "request", return_value=response):
+            self.assertEqual(agent.models(), ["coder:7b"])
+
+    def test_local_edit(self):
+        import json
+        file = self.root / "app.py"
+        file.write_bytes(b"one\ntwo\n")
+        (self.root / "other").write_text("private")
+        reply = {"done": True, "message": {"content": json.dumps({"before": "two", "after": "three"})}}
+        with patch.object(agent, "request", side_effect=[{"models":[{"name":"demo"}]}, reply]) as send:
+            agent.edit(self.root, "app.py", "demo", "edit line 2")
+            self.assertEqual(file.read_bytes(), b"one\nthree\n")
+            endpoint, payload = send.call_args.args
+            self.assertEqual(endpoint, "/api/chat")
+            self.assertEqual(payload["keep_alive"], 0)
+            self.assertNotIn("private", json.dumps(payload))
+
+    def test_question_is_read_only(self):
+        file = self.root / "demo"
+        file.write_bytes(b"example")
+        answer = {"done": True, "message": {"content": "no changes"}}
+        with patch.object(agent, "models", return_value=["demo"]), \
+             patch.object(agent, "request", return_value=answer) as send:
+            self.assertEqual(agent.ask(self.root, "demo", "demo", "explain")["answer"], "no changes")
+            self.assertNotIn("format", send.call_args.args[1])
+        self.assertEqual(file.read_bytes(), b"example")
+
+    def test_invalid_edit(self):
+        file = self.root / "demo"
+        file.write_bytes(b"dup dup")
+        with patch.object(agent, "models", return_value=["demo"]), patch.object(agent, "request") as send:
+            for content in ('{"before":"dup","after":"new"}', '{"before":"absent","after":"x"}',
+                            '{"before":"dup dup","after":"value","command":"run"}', "broken"):
+                send.return_value = {"done": True, "message": {"content": content}}
+                with self.assertRaises(ValueError):
+                    agent.edit(self.root, "demo", "demo", "task")
+                self.assertEqual(file.read_bytes(), b"dup dup")
+            send.reset_mock()
+            with self.assertRaises(ValueError):
+                agent.edit(self.root, "../demo", "demo", "task")
+            send.assert_not_called()
+            self.assertTrue(dev.excluded(Path("sub/.env.local")))
+
+    def test_loopback_only(self):
+        with patch.object(agent.http.client, "HTTPConnection") as connect:
+            conn = connect.return_value
+            conn.getresponse.return_value.status = 302
+            with self.assertRaises(ValueError):
+                agent.models()
+            connect.assert_called_once_with("127.0.0.1", 11434, timeout=4)
+            conn.close.assert_called_once()
+
+
     def test_reject_name(self):
         for name in ("", ".", "../p", "/root", "a b", "a"*49):
             with self.assertRaises(ValueError):
@@ -290,6 +362,26 @@ class Agent(Folder):
             source.write_bytes(b"one\n")
             dev.review(work.parent, "apply")
             self.assertEqual(source.read_bytes(), b"one\n")
-            dev.review(work.parent, "apply", True)
+            def check(command, directory):
+                self.assertNotEqual(directory, work)
+                (directory / "generated").write_bytes(b"temporary")
+                return 0
+            with patch.object(dev, "test_command", return_value=["tool"]), \
+                 patch.object(dev, "execute", return_value=1):
+                self.assertEqual(dev.test_session(work.parent), 1)
+                with self.assertRaises(ValueError):
+                    dev.review(work.parent, "apply", True, True)
+            with patch.object(dev, "test_command", return_value=["tool"]) as task, \
+                 patch.object(dev, "execute", side_effect=check):
+                self.assertEqual(dev.test_session(work.parent), 0)
+                task.assert_called_once_with(work.parent / "base", None)
+            self.assertFalse((work / "generated").exists())
+            self.assertTrue(dev.test_report(work.parent)["current"])
+            (work / "demo.py").write_bytes(b"untested\n")
+            with self.assertRaises(ValueError):
+                dev.review(work.parent, "apply", True, True)
+            self.assertEqual(source.read_bytes(), b"one\n")
+            (work / "demo.py").write_bytes(b"two\n")
+            dev.review(work.parent, "apply", True, True)
             self.assertEqual(source.read_bytes(), b"two\n")
             self.assertEqual((repo / "new.py").read_bytes(), b"new\n")
