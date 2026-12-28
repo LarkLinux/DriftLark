@@ -15,6 +15,9 @@ if not GLASS.is_dir():
 sys.path.insert(0, str(GLASS))
 import style as ui
 from appearance import Switch
+from pages import SetupPages
+
+START, REGION, KEYBOARD, DISK, LAYOUT, ACCOUNT, REVIEW = range(7)
 
 HELPER = "/usr/bin/driftlark-installer-disks"
 FALLBACK = "/usr/bin/driftlark-install"
@@ -37,12 +40,13 @@ def gib(size):
     return f"{size / plan.GIB:.1f} GiB"
 
 
-class Installer(ui.Window):
+class Installer(SetupPages, ui.Window):
     def __init__(self):
         super().__init__("LarkInstall", QIcon(str(LOGO)))
         self.uk = QLocale().name().startswith("uk")
         self.uefi = Path("/sys/firmware/efi").is_dir()
-        self.index = 0
+        self.index = START
+        self.setup_defaults()
         self.disks = []
         self.selected = self.result = None
         self.encrypted = False
@@ -56,9 +60,9 @@ class Installer(ui.Window):
         self.timeout.setSingleShot(True)
         self.timeout.timeout.connect(self.process.kill)
         self.side.setStyleSheet("QPushButton:disabled {color:" + ("#46617d" if ui.light else "#a6b7d3") + "}")
-        self.nav.addSpacing(22)
+        self.nav.addSpacing(8)
         self.steps = []
-        for i in range(4):
+        for i in range(REVIEW + 1):
             b = ui.btn("", lambda step=i: self.go(step))
             b.setCheckable(True)
             self.nav.addWidget(b)
@@ -130,19 +134,21 @@ class Installer(ui.Window):
             self.render()
 
     def advance(self):
-        if self.busy:
+        if self.busy or not self.next.isEnabled():
             return
-        if self.index == 0:
-            self.index = 1
+        if self.index == KEYBOARD:
+            self.index = DISK
             self.scan()
-        elif self.index == 1 and self.selected:
-            self.index = 2
+        elif self.index == ACCOUNT:
+            if self.validate_account():
+                self.scan()
+        elif self.index == REVIEW:
+            if self.result:
+                QApplication.clipboard().setText(json.dumps(self.result, indent=2, ensure_ascii=False))
+                self.next.setText(self.t("Скопійовано", "Copied"))
+        else:
+            self.index += 1
             self.render()
-        elif self.index == 2 and self.selected:
-            self.scan()
-        elif self.index == 3 and self.result:
-            QApplication.clipboard().setText(json.dumps(self.result, indent=2))
-            self.next.setText(self.t("Скопійовано", "Copied"))
 
     def scan(self):
         if self.busy:
@@ -151,7 +157,7 @@ class Installer(ui.Window):
         self.error = ""
         self.result = None
         self.disks = []
-        if self.index == 1:
+        if self.index == DISK:
             self.selected = None
         self.render()
         self.timeout.start(45000)
@@ -175,11 +181,12 @@ class Installer(ui.Window):
             self.disks = plan.inventory(data)
             if not success:
                 raise ValueError("inventory_unavailable")
-            if self.index == 2:
+            if self.index == ACCOUNT:
                 self.result = plan.review(self.selected, self.disks, self.encrypted)
-                self.index = 3
+                self.result.update(self.settings_plan())
+                self.index = REVIEW
         except (TypeError, KeyError, ValueError) as exc:
-            self.index = 1
+            self.index = DISK
             self.selected = self.result = None
             self.disks = []
             self.error = str(exc)
@@ -197,13 +204,16 @@ class Installer(ui.Window):
                 QMessageBox.warning(self, "Calamares", t("Не вдалося запустити Calamares.", "Could not start Calamares."))
 
     def closeEvent(self, event):
+        self.clear_form()
         if self.busy:
             self.process.kill()
         super().closeEvent(event)
 
     def render(self):
         t = self.t
-        names = (t("Початок", "Start"), t("Диск", "Disk"), t("Розділи", "Layout"), t("Перевірка", "Review"))
+        self.clear_form()
+        names = (t("Початок","Start"), t("Регіон","Region"), t("Клавіатура","Keyboard"),
+                 t("Диск","Disk"), t("Розділи","Layout"), t("Користувач","Account"), t("Перевірка","Review"))
         for i, b in enumerate(self.steps):
             b.setText(f"  {i+1}    {names[i]}")
             b.setChecked(i == self.index)
@@ -219,21 +229,22 @@ class Installer(ui.Window):
         self.back.setEnabled(not self.busy)
         self.alternative.setEnabled(not self.busy)
         self.alternative.setToolTip(t("Відкрити інсталятор Calamares", "Open Calamares installer"))
-        self.next.setText((t("Знайти диски", "Find disks"), t("Далі", "Next"),
-                           t("Перевірити план", "Review plan"), t("Копіювати план", "Copy plan"))[self.index])
-        self.next.setEnabled(not self.busy and (self.index != 1 or self.selected is not None))
+        actions = {KEYBOARD: t("Знайти диски", "Find disks"), ACCOUNT: t("Перевірити план", "Review plan"),
+                   REVIEW: t("Копіювати план", "Copy plan")}
+        self.next.setText(actions.get(self.index, t("Далі","Next")))
+        self.next.setEnabled(not self.busy and (self.index != DISK or self.selected is not None))
         ui.clear(self.content)
         self.viewport.verticalScrollBar().setValue(0)
-        self.title.setText((t("Встановлення DriftLark", "Install DriftLark"), t("Виберіть диск", "Choose a disk"),
-                            t("Розмітка GPT", "GPT layout"), t("План встановлення", "Installation plan"))[self.index])
+        self.title.setText((t("Встановлення DriftLark", "Install DriftLark"), t("Мова й регіон","Language and region"),
+                            t("Розкладка клавіатури","Keyboard layout"), t("Виберіть диск", "Choose a disk"),
+                            t("Розмітка GPT", "GPT layout"), t("Обліковий запис","User account"),
+                            t("План встановлення", "Installation plan"))[self.index])
         if self.busy:
             self.text(t("Перевіряємо диски…", "Checking disks…"))
-        elif self.index == 0:
-            self.welcome()
-        elif self.index == 1:
-            self.choose()
         else:
-            self.layout_page()
+            pages = (self.welcome, self.region_page, self.keyboard_page, self.choose,
+                     self.layout_page, self.account_page, self.layout_page)
+            pages[self.index]()
         self.content.addStretch()
 
     def welcome(self):
@@ -302,7 +313,7 @@ class Installer(ui.Window):
         self.text(f'{disk["model"]}   ·   {disk["path"]}   ·   {gib(disk["bytes"])}', 16, True)
         self.text(t("Ця схема замінює всі розділи диска. Збережіть важливі файли на іншому носії.",
                     "This layout replaces all partitions on the disk. Back up important files elsewhere."), 15, True)
-        if self.index == 2:
+        if self.index == LAYOUT:
             line = ui.box(h=True)
             caption = t("Шифрувати системний розділ", "Encrypt system partition")
             text = ui.label(caption, 14)
@@ -318,7 +329,16 @@ class Installer(ui.Window):
                 self.root_fs = self.row("/", self.root_description())
             else:
                 self.row(part["mount"], part["fs"] + "   ·   " + size)
-        if self.index == 3:
+        if self.index == REVIEW:
+            settings = self.result
+            user = settings["account"]
+            self.row(t("Мова й регіон","Language and region"), settings["locale"] + " · " + settings["territory"])
+            self.row(t("Часовий пояс","Time zone"), settings["timeZone"])
+            self.row(t("Клавіатура","Keyboard"), " + ".join(settings["keyboard"]).upper())
+            self.row(t("Адміністратор","Administrator"), user["fullName"] + " · " + user["username"])
+            self.row(t("Назва комп’ютера","Computer name"), user["hostname"])
+            self.text(t("Копія містить ім’я, логін і назву комп’ютера. Пароль не копіюється.",
+                        "The copy includes your name, username and computer name. It excludes the password."))
             self.text(t("Диск повторно перевірено. План можна скопіювати як JSON. Calamares не імпортує цей план.",
                         "Disk rechecked. Copy the plan as JSON for reference. Calamares does not import it."))
         if disk["partitions"]:

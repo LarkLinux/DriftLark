@@ -212,7 +212,7 @@ case "$3" in
                     "$installer/usr/lib/calamares/modules/$job/$file"
             done
         done
-        for module in main plan; do
+        for module in main plan preferences pages target; do
             install -Dm644 "$repo/installer/larkinstall/$module.py" "$installer/usr/share/driftlark/larkinstall/$module.py"
         done
         install -Dm755 "$repo/installer/larkinstall.sh" "$installer/usr/bin/larkinstall"
@@ -222,7 +222,7 @@ case "$3" in
         install -Dm755 "$repo/installer/grub-install.sh" "$installer/usr/lib/driftlark/grub-install"
         install -Dm644 "$repo/installer/driftlark-install.desktop" "$installer/usr/share/applications/driftlark-install.desktop"
         package driftlark-installer all \
-            'driftlark-live, calamares (= 3.3.14-1+driftlark2), rsync, keyutils, pkexec, x11-xserver-utils' \
+            'driftlark-live, tzdata, xkb-data, calamares (= 3.3.14-1+driftlark2), rsync, keyutils, pkexec, x11-xserver-utils' \
             'Driftlark offline installer and disk policy'
         ;;
     *) exit 2 ;;
