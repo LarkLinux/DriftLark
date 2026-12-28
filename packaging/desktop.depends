@@ -45,11 +45,7 @@ kate
 konsole
 git
 openssh-client
-plasma-discover
-plasma-discover-backend-flatpak
-packagekit
 flatpak
-kup-backup
 kwin-x11
 python3-pyqt6
 python3-gi

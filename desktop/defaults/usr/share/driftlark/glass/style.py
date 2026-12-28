@@ -390,19 +390,11 @@ class Window(Surface):
         self.side.setFixedWidth(max(194,min(240,int(self.width()*.24))))
         compact=self.height()<550
         self.nav.setSpacing(2 if compact else 6)
-        for b in self.side.findChildren(QPushButton):
+        for b in self.side.findChildren(QPushButton,options=Qt.FindChildOption.FindDirectChildrenOnly):
             if b.objectName()=='windowAction':
                 continue
             b.setFixedHeight(29 if compact else 37)
             b.setStyleSheet('text-align:left;padding:2px 4px;font-size:13px' if compact else 'text-align:left;padding:5px 5px')
-        if hasattr(self,'themes'):
-            width=max(78,min(174,(self.width()-self.side.width()-144)//3))
-            for card in self.themes.buttons():
-                card.setIconSize(QSize(width,int(width*.57)))
-        if hasattr(self,'colors'):
-            for swatch in self.colors.buttons():
-                d=23 if self.width()<750 else 29
-                swatch.setFixedSize(d,d)
         if hasattr(self,'query') and hasattr(self.query,'setMaximumWidth'):
             self.query.setMaximumWidth(144 if self.width()<780 else 185)
         self.grip.move(self.width()-22,self.height()-22)

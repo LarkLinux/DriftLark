@@ -1,4 +1,4 @@
-"""Local shell personalization, with native KDE modules for device settings."""
+"""DriftLark settings and device controls."""
 from style import *
 from art import icon
 import style
@@ -38,26 +38,39 @@ class Settings(Window):
         self.group=QButtonGroup(self)
         self.search=search
         self.sections={}
+        self.navigation=QWidget()
+        self.section_list=box(self.navigation,g=5)
+        self.sidebar_scroll=scroll(self.navigation)
+        self.nav.addWidget(self.sidebar_scroll,1)
         for key,caption,sym in [
             ('system','Система','computer'), ('network','Сеть','network-wireless'),
             ('bluetooth','Bluetooth','preferences-system-bluetooth'), ('audio','Звук','audio-volume-high'),
             ('appearance','Внешний вид','applications-graphics'), ('spaces','Рабочие столы','computer'),
             ('notifications','Уведомления','preferences-desktop-notification'),
             ('keyboard','Клавиатура','input-keyboard'), ('power','Питание','battery')]:
-            b=self.link(caption,sym,lambda k=key:self.open_section(k))
+            b=btn('  '+caption,lambda k=key:self.open_section(k),caption,sym)
+            b.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
+            b.setFixedHeight(40)
+            b.setStyleSheet('text-align:left;padding:4px 8px;')
+            self.section_list.addWidget(b)
             self.sections[key]=b
             b.setCheckable(True)
             self.group.addButton(b)
             b.setChecked(key=='appearance')
         search.textChanged.connect(self.filter_sections)
         search.returnPressed.connect(self.open_first)
-        self.nav.addStretch()
+        self.no_match=label('Нет результатов')
+        self.no_match.hide()
+        self.section_list.addWidget(self.no_match)
+        self.section_list.addStretch()
         inner=QWidget()
         self.stack=QStackedWidget()
         self.body.addWidget(self.stack,1)
-        self.stack.addWidget(scroll(inner))
-        v=box(inner,m=(0,8,8,4),g=12)
-        v.addWidget(label('Оформление',17,True))
+        self.options=scroll(inner)
+        self.stack.addWidget(self.options)
+        v=self.form=box(inner,m=(0,6,10,12),g=16)
+        self.flex_rows=[]
+        v.addWidget(label('Тема',16,True))
         themes=box(h=True)
         v.addLayout(themes)
         self.themes=QButtonGroup(self)
@@ -87,6 +100,7 @@ class Settings(Window):
                 painter.drawPixmap(x+36,y+12,46,46,icon('files').pixmap(46,46))
             painter.end()
             w=QToolButton()
+            w.setSizePolicy(QSizePolicy.Policy.Expanding,QSizePolicy.Policy.Fixed)
             w.setIcon(QIcon(pm))
             w.setText(text)
             w.setIconSize(QSize(174,100))
@@ -96,14 +110,20 @@ class Settings(Window):
             w.clicked.connect(lambda checked,k=key:self.change('theme',k))
             self.themes.addButton(w)
             themes.addWidget(w)
-        def row(title):
-            r=box(h=True,g=5)
+        def row(title,flex=False):
+            r=box(h=True,g=12)
             v.addLayout(r)
             text=label(title,15)
-            text.setMinimumHeight(36)
+            text.setWordWrap(True)
+            text.setMinimumHeight(30)
             r.addWidget(text,1)
+            if flex:
+                self.flex_rows.append(r)
+                controls=box(h=True,g=9)
+                r.addLayout(controls)
+                return controls
             return r
-        tones=row('Цвет акцента')
+        tones=row('Цвет акцента',True)
         self.colors=QButtonGroup(self)
         for col in ['#21dcff','#3191ff','#9a70ff','#fc6b9c','#ff9545','#ffd957','#36db9a']:
             b=btn('',lambda c=col:self.change('accent',c),col)
@@ -113,13 +133,15 @@ class Settings(Window):
             b.setChecked(style.accent==col)
             self.colors.addButton(b)
             tones.addWidget(b)
-        r=row('Прозрачность панелей')
+        r=row('Прозрачность панелей',True)
         bar=QSlider(Qt.Orientation.Horizontal)
+        bar.setMinimumWidth(152)
         bar.setAccessibleName('Прозрачность панелей')
         bar.setRange(0,100)
         bar.setValue(pref.value('opacity',65,type=int))
         value=label(str(bar.value())+' %')
         r.addWidget(bar,1)
+        value.setMinimumWidth(value.fontMetrics().horizontalAdvance('100 %')+6)
         r.addWidget(value)
         bar.valueChanged.connect(lambda x:(value.setText(str(x)+' %'),self.change('opacity',x)))
         for key,name,default in [('blur','Размытие фона',True),('reduced','Уменьшить движение',False)]:
@@ -128,9 +150,35 @@ class Settings(Window):
                                            lambda val:self.change('dockBottom',val)))
         v.addStretch()
         self.fit()
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        compact=self.width()<820
+        short=self.height()<550
+        self.form.setSpacing(9 if short else 16)
+        self.section_list.setSpacing(3 if short else 5)
+        for button in self.sections.values():
+            button.setFixedHeight(34 if short else 40)
+            space=self.side.width()-85
+            caption=button.fontMetrics().elidedText(button.accessibleName(),Qt.TextElideMode.ElideRight,space)
+            button.setText('  '+caption)
+        pad=16 if compact else 30
+        self.body.setContentsMargins(pad,18,pad,16)
+        available=self.width()-self.side.width()-2*pad-18
+        for row in self.flex_rows:
+            row.setDirection(QVBoxLayout.Direction.TopToBottom if compact else QVBoxLayout.Direction.LeftToRight)
+            row.setSpacing(5 if compact else 14)
+        for button in self.colors.buttons():
+            button.setFixedSize(28,28)
+        width=max(72,min(190,(available-114)//3))
+        for button in self.themes.buttons():
+            button.setIconSize(QSize(width,round(width*.57)))
+        self.nav.setSpacing(4 if short else 7)
+
     def filter_sections(self,text):
         for button in self.sections.values():
-            button.setVisible(text.strip().casefold() in button.text().casefold())
+            button.setVisible(text.strip().casefold() in button.accessibleName().casefold())
+
+        self.no_match.setVisible(all(b.isHidden() for b in self.sections.values()))
 
     def open_first(self):
         for key,button in self.sections.items():
@@ -143,7 +191,8 @@ class Settings(Window):
         from center import run
         self.search.clear()
         self.sections[key].setChecked(True)
-        self.heading.setText(self.sections[key].text().strip())
+        self.sidebar_scroll.ensureWidgetVisible(self.sections[key],0,4)
+        self.heading.setText(self.sections[key].accessibleName())
         if self.stack.count()>1:
             old=self.stack.widget(1)
             self.stack.removeWidget(old)
@@ -220,13 +269,6 @@ class Settings(Window):
             info('Питание от батареи' if any(Path('/sys/class/power_supply').glob('BAT*')) else 'Питание от сети')
             action('Завершение сеанса',session.power)
         v.addStretch()
-    def fit(self):
-        super().fit()
-        self.resize(min(self.width(),980),min(self.height(),584))
-        s=QApplication.primaryScreen().availableGeometry()
-        bottom=pref.value('dockBottom',False,type=bool)
-        self.move(s.x()+(s.width()-self.width()+(0 if bottom else 62))//2,
-                  s.y()+(s.height()-self.height()+(-18 if bottom else 38))//2)
     def change(self,key,value):
         pref.setValue(key,value)
         if key=='dockBottom' and self.desktop:

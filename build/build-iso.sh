@@ -85,6 +85,17 @@ compose_live() {
         --bootappend-live 'boot=live components username=driftlark-live locales=en_US.UTF-8' \
         --bootappend-live-failsafe 'boot=live components username=driftlark-live locales=en_US.UTF-8 driftlark.mode=diagnostics'
     mkdir -p config/packages.chroot config/package-lists config/hooks/live config/bootloaders/grub-pc
+    # Keep APT recommendations for hardware support. These exclusions only
+    # apply while composing the desktop, never to the installed user's APT.
+    mapfile -t optional < "$repo/build/desktop-optional.list"
+    for pkg in "${optional[@]}"; do
+        [[ "$pkg" =~ ^[a-z0-9][a-z0-9+.-]+$ ]] || exit 1
+    done
+    mkdir -p config/archives
+    {
+        printf 'Package: %s\n' "${optional[*]}"
+        printf 'Pin: version *\nPin-Priority: -1\n'
+    } > config/archives/driftlark-optional.build
     cp debs/*.deb config/packages.chroot/
     printf '%s\n' driftlark-installer driftlark-utils > config/package-lists/driftlark.list.chroot
     install -m 0644 "$repo/build/grub.cfg" config/bootloaders/grub-pc/grub.cfg
@@ -127,7 +138,26 @@ compose_live() {
             mkdir -p .build
             touch .build/bootstrap
         fi
+        # Stage the temporary pin explicitly. The copy in config/archives is
+        # part of the live-root cache key, not a preference for the final OS.
+        pin="$work/chroot/etc/apt/preferences.d/90-driftlark-build.pref"
+        [[ ! -e "$pin" && ! -L "$pin" ]] || exit 1
+        install -Dm0644 config/archives/driftlark-optional.build "$pin"
         lb chroot
+        if [[ -f "$pin" ]]; then
+            cmp config/archives/driftlark-optional.build "$pin"
+            unlink "$pin"
+        fi
+        # Check both fresh and restored roots before publishing either one.
+        chroot "$work/chroot" dpkg-query -W -f='${Package}\t${db:Status-Status}\n' > desktop-packages.tsv
+        awk -F '\t' '
+            NR==FNR { optional[$1]=1; next }
+            $2=="installed" && ($1 in optional) {
+                print "Unexpected optional desktop package: " $1 > "/dev/stderr"
+                failed=1
+            }
+            END { exit failed }
+        ' "$repo/build/desktop-optional.list" desktop-packages.tsv
         if [[ ${DRIFTLARK_LIVE_CACHE:-1} != 0 && "$reuse" != cache ]]; then
             if ! live_root_save; then
                 echo 'The Live system could not be cached. Continuing the ISO build.' >&2

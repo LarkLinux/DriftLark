@@ -51,12 +51,24 @@ def run():
         print('QA directory operations passed')
     settings=Settings()
     settings.show()
-    for w,h in [(640,480),(768,540),(1024,640),(1440,800),(640,480)]:
+    for w,h in [(640,480),(768,540),(819,549),(820,550),(1024,640),(1440,800),(640,480)]:
         settings.resize(w,h)
         QApplication.processEvents()
         settings.layout().activate()
         assert settings.width()==w and settings.height()==h
-        assert all(settings.side.rect().contains(b.geometry()) for b in settings.side.findChildren(QPushButton))
+        for pane in (settings.options,settings.sidebar_scroll):
+            assert pane.horizontalScrollBar().maximum()==0, (w,h,pane.widget().minimumSizeHint())
+        for controls in (settings.sections.values(),settings.themes.buttons(),settings.colors.buttons()):
+            rects=[]
+            for control in controls:
+                rect=control.geometry()
+                assert control.parentWidget().rect().contains(rect), (w,h,control.text(),rect)
+                assert not any(rect.intersects(other) for other in rects)
+                rects.append(rect)
+        last=settings.sections['power']
+        settings.sidebar_scroll.ensureWidgetVisible(last,0,0)
+        assert settings.sidebar_scroll.viewport().rect().contains(
+            last.mapTo(settings.sidebar_scroll.viewport(),last.rect().center()))
         print('QA settings',w,h,settings.minimumSizeHint())
     import sys
     from unittest.mock import Mock
@@ -69,7 +81,7 @@ def run():
             for key,button in settings.sections.items():
                 settings.open_section(key)
                 QApplication.processEvents()
-                assert button.isChecked() and settings.heading.text()==button.text().strip()
+                assert button.isChecked() and settings.heading.text()==button.accessibleName()
                 assert settings.stack.currentIndex()==int(key!='appearance')
             settings.search.setText('Звук')
             settings.open_first()

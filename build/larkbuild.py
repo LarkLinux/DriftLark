@@ -32,7 +32,7 @@ ALL = {
 }
 CALA = 'installer/build-calamares.sh installer/patch-calamares.py installer/DriftlarkDisks.h installer/ui'
 MEDIA = 'build/grub.cfg build/media-id build/media-info build/live-profile.conf'
-LIVE = 'build/build-iso.sh build/live-root-cache.sh build/refresh-live-packages.hook.chroot build/locale.hook.chroot build/branding.hook.chroot build/installer.hook.chroot'
+LIVE = 'build/build-iso.sh build/desktop-optional.list build/live-root-cache.sh build/refresh-live-packages.hook.chroot build/locale.hook.chroot build/branding.hook.chroot build/installer.hook.chroot'
 INIT = 'system/bootcheck.py system/larkramfs.py system/larkramfs-init-bottom build/cache-initramfs.sh build/initramfs.hook.chroot build/check-initramfs.sh build/branding.hook.chroot artwork/driftlark.png'
 KERNEL = 'build/larkkernel.sh kernel/config.fragment kernel/check-config.py kernel/patches/6.12'
 

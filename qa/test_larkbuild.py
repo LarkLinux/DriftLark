@@ -36,6 +36,14 @@ class Planning(unittest.TestCase):
     def test_larkinstall(self):
         self.check_change('installer/larkinstall/plan.py', 'installer rootfs iso')
 
+    def test_desktop_selection(self):
+        self.check_change('build/desktop-optional.list', 'rootfs iso')
+        optional=set((ROOT/'build/desktop-optional.list').read_text().splitlines())
+        required=set((ROOT/'packaging/desktop.depends').read_text().splitlines())
+        self.assertFalse(required & optional)
+        self.assertTrue({'plasma-welcome','plasma-discover','kup-backup'} <= optional)
+        self.assertTrue({'kde-config-screenlocker','plasma-workspace','sddm','dolphin'} <= required)
+
     def test_installer_settings(self):
         self.check_change('installer/settings.conf', 'installer rootfs iso')
 
