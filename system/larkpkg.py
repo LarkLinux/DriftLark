@@ -94,6 +94,7 @@ def apply(api, args, policy):
     print(json.dumps({"action": args.action, "changes": changes}, indent=2), flush=True)
     if not changes or not args.confirm:
         return 0
+    api.check_boot_idle()
     if not api.on_adequate_power(policy["min_battery_percent"]):
         raise ValueError("power_required")
     if args.action == "remove":

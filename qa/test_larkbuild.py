@@ -46,7 +46,7 @@ class Planning(unittest.TestCase):
         self.check_change('system/bootcheck.py', 'security initramfs rootfs iso')
 
     def test_workstation(self):
-        for module in ("larkresources", "larkdev", "larkcheckpoints"):
+        for module in ("larkkernel", "larkresources", "larkdev", "larkcheckpoints"):
             self.check_change("system/" + module + ".py", "security rootfs iso")
 
     def test_pkg(self):

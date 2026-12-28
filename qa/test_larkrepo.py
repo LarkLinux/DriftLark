@@ -29,6 +29,82 @@ def result(code=0, text=""):
     return subprocess.CompletedProcess([], code, text, "")
 
 
+class KernelContract(unittest.TestCase):
+    def release(self, rev=1, signed=False):
+        base = f"6.12.123-{rev}"
+        version = base + "+driftlark"
+        image = version + ("+signed1" if signed else "")
+        names = {f"linux-image-{base}-driftlark": image,
+                 f"linux-headers-{base}-driftlark": version}
+        depends = "driftlark-base, linux-image-amd64, " + ", ".join(
+            f"{n} (= {v})" for n, v in names.items())
+        records = {k: dict(version=v, architecture="amd64", sha256=k)
+                   for k, v in {**names, "driftlark-kernel": image, "driftlark-base": "1"}.items()}
+        records["driftlark-kernel"]["depends"] = depends
+        return records
+
+    def test_rotation(self):
+        old, new = self.release(), self.release(2, True)
+        with patch.object(gate, "compare", return_value=False):
+            gate.policy(new, old)
+            old["driftlark-utils"] = dict(version="1")
+            with self.assertRaisesRegex(ValueError, "drops"):
+                gate.policy(new, old)
+
+    def test_incomplete(self):
+        for name in ("driftlark-kernel", "linux-image-6.12.123-1-driftlark",
+                     "linux-headers-6.12.123-1-driftlark"):
+            records = self.release()
+            del records[name]
+            with self.assertRaises(ValueError):
+                gate.policy(records, {})
+        records = self.release(signed=True)
+        records["linux-headers-6.12.123-1-driftlark"]["version"] += "+signed1"
+        with self.assertRaises(ValueError):
+            gate.policy(records, {})
+
+    def test_installed(self):
+        records = self.release(signed=True)
+        def query(*args):
+            if args[-1] == "linux-image-amd64":
+                return "installed"
+            pkg = records[args[-1]]
+            return ("installed amd64 " + pkg["version"] + " " + pkg.get("depends", "")).strip()
+        self.assertEqual(gate.larkkernel.installed_release(query), "6.12.123-1-driftlark")
+        records["driftlark-kernel"]["depends"] = records["driftlark-kernel"]["depends"].replace(
+            "linux-image-amd64, ", "")
+        with self.assertRaises(ValueError):
+            gate.larkkernel.installed_release(query)
+
+    def test_pending(self):
+        gate.larkkernel.require_idle({"next_entry": ""})
+        for key in ("next_entry", "prev_saved_entry", "lark_candidate"):
+            with self.assertRaises(ValueError):
+                gate.larkkernel.require_idle({key: "active"})
+
+    def test_headers_and_dkms(self):
+        version = "6.12.123-1-driftlark"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tree = root / "lib/modules" / version
+            for name in ("modules.dep", "build/Makefile", "build/include/config/kernel.release",
+                         "usr/sbin/dkms"):
+                path = (root if name.startswith("usr/") else tree) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(version)
+            def query(*args):
+                return f"driver/1.2, {args[-1]}, x86_64: installed"
+            check = gate.larkkernel.readiness
+            self.assertEqual(check(query, version, "old", root), ["driver"])
+            with self.assertRaisesRegex(ValueError, "missing DKMS"):
+                check(lambda *a: "" if a[-1] == version else query(*a), version, "old", root)
+            with self.assertRaisesRegex(ValueError, "needs attention"):
+                check(lambda *a: query(*a).replace("installed", "built"), version, "old", root)
+            (tree / "build/include/config/kernel.release").write_text("old")
+            with self.assertRaisesRegex(ValueError, "header release"):
+                check(query, version, "old", root)
+
+
 class Client(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

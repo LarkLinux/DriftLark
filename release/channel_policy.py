@@ -5,6 +5,13 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 import re
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "system"))
+try:
+    import larkkernel
+finally:
+    sys.path.pop(0)
 
 from verify_snapshot import fields, INDEX, require
 
@@ -36,6 +43,9 @@ def compare(new, old):
 
 
 def policy(current, previous, rollback=False):
+    # Only a complete replacement may retire versioned image and header names.
+    replacement = larkkernel.archive(current)
+    retired = larkkernel.archive(previous) if replacement and not rollback else set()
     for name, pkg in current.items():
         # The project emits simple internal dependencies. The full Debian
         # solver checks external dependencies separately before publication.
@@ -55,7 +65,7 @@ def policy(current, previous, rollback=False):
             elif not rollback:
                 require(not compare(pkg["version"], old["version"]), "downgrade blocked: " + name)
     if not rollback:
-        removed = previous.keys() - current.keys()
+        removed = previous.keys() - current.keys() - retired
         require(not removed, "snapshot drops packages: " + ", ".join(sorted(removed)))
 
 

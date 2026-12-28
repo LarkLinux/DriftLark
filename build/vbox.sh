@@ -101,6 +101,7 @@ if [[ $action == kernel || $action == full ]]; then
     bash build/larkkernel.sh "$version" "$revision" "$config" "$key" "$run/kernel"
     (cd "$run/kernel"; sha256sum --strict --quiet -c SHA256SUMS)
     cp --reflink=auto "$run/kernel"/*.deb "$run/export/"
+    python3 -B system/larkkernel.py "$run/export"
 fi
 if [[ $action != kernel ]]; then
     mkdir "$run/debs"

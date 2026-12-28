@@ -60,6 +60,46 @@ class Trial(unittest.TestCase):
                          ("set", "saved_entry=" + self.old, "next_entry=" + self.new))
         self.assertEqual(self.verify.call_count, 2)
 
+    def test_read_only_preflight(self):
+        with patch.object(admin.bootcheck, "layout", return_value=False), \
+             patch.object(admin.bootcheck, "check_initrd"), \
+             patch.object(admin.larkkernel, "readiness", return_value=["driver"]), \
+             patch.object(admin, "save_environment") as save:
+            admin.read.side_effect = lambda cmd, *a: {
+                "/usr/bin/findmnt": "/dev/sda2", "/usr/bin/lsblk": "part",
+                "/usr/bin/dpkg-query": "installed", admin.SYSTEMCTL: "enabled"}[cmd]
+            report = admin.select_boot(NEW, adopt=True, preview=True)
+            self.assertEqual(report["dkms"], ["driver"])
+            self.assertEqual(report["fallback"], OLD)
+            save.assert_not_called()
+
+    def test_previous_after_adoption(self):
+        (self.cfg.parent / "grubenv").write_bytes(b"test")
+        admin.kernels.return_value.update(knownGood=NEW, running=NEW)
+        self.env.return_value = {"lark_previous": OLD, "lark_result": "accepted", "saved_entry": self.new}
+        admin.read.side_effect = ["installed", "/dev/sda2", "part", "", "next_entry=" + self.old]
+        self.assertEqual(admin.boot_good(previous=True)["nextKernel"], OLD)
+        self.commands.assert_any_call("/usr/sbin/grub-reboot", self.old)
+        self.env.return_value["lark_result"] = "pending"
+        with self.assertRaises(ValueError):
+            admin.boot_good(previous=True)
+
+    def test_deploy_order(self):
+        calls = []
+        with patch.object(admin, "update_lock", contextlib.nullcontext), \
+             patch.object(admin, "select_boot", side_effect=lambda *a, **kw: calls.append((a, kw))), \
+             patch.object(admin.larkkernel, "installed_release", return_value=NEW) as release, \
+             patch.object(os, "uname", create=True, return_value=SimpleNamespace(release=OLD)):
+            self.commands.side_effect = lambda *a: calls.append(a)
+            admin.deploy_kernel()
+            self.assertEqual(calls, [((), {}), ("/usr/bin/lark", "install", "driftlark-kernel", "--confirm"),
+                                     ((NEW,), {"adopt": True})])
+            calls.clear()
+            release.side_effect = ValueError("bad package")
+            with self.assertRaises(ValueError):
+                admin.deploy_kernel()
+            self.assertEqual(len(calls), 2)
+
     def test_pin(self):
         self.env.side_effect = [{}, {"saved_entry": self.old}]
         self.assertEqual(admin.select_boot()["defaultKernel"], OLD)
@@ -114,6 +154,7 @@ class Trial(unittest.TestCase):
 class Adoption(unittest.TestCase):
     def setUp(self):
         Trial.setUp(self)
+        self.enterContext(patch.object(admin.larkkernel, "readiness", return_value=[]))
         self.active = dict(lark_candidate=NEW, lark_previous=OLD, lark_origin="before",
                            saved_entry=self.old, next_entry="")
         self.saved = self.enterContext(patch.object(admin, "save_environment"))
@@ -152,18 +193,17 @@ class Adoption(unittest.TestCase):
         self.assertEqual(admin.finish_trial(True)["trial"], "cancelled")
         self.assertEqual(self.saved.call_args.args[0]["next_entry"], "")
 
+    def test_cancel_missing_menu_item(self):
+        self.cfg.write_text(MENU.replace(NEW, "missing"))
+        self.active["next_entry"] = self.new
+        self.assertEqual(admin.finish_trial(True)["trial"], "cancelled")
+        self.assertEqual(self.saved.call_args.args[0]["saved_entry"], self.old)
+
     def test_external(self):
         self.active["next_entry"] = "other"
         with self.assertRaises(ValueError):
             admin.finish_trial()
         self.saved.assert_not_called()
-
-    def test_dependency(self):
-        deps = "linux-image-amd64, linux-image-" + NEW + " (= 6.12.123-1+driftlark+signed1)"
-        self.assertEqual(admin.kernel_dependency(deps), NEW)
-        for bad in ("linux-image-amd64", deps + ", " + deps):
-            with self.assertRaises(ValueError):
-                admin.kernel_dependency(bad)
 
     def test_marker(self):
         listing = "init\nusr/lib/modules/" + NEW + "/kernel/fs/test.ko\n"

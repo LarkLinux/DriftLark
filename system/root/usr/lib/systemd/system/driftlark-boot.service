@@ -3,9 +3,13 @@ Description=Check the DriftLark boot trial and preserve a fallback
 ConditionKernelCommandLine=!boot=live
 ConditionPathExists=/usr/bin/larkboot
 After=local-fs.target multi-user.target
+StartLimitIntervalSec=10min
+StartLimitBurst=4
 
 [Service]
 Type=oneshot
 ExecStart=/usr/bin/larkboot settle --confirm
 TimeoutStartSec=20min
+Restart=on-failure
+RestartSec=45s
 UMask=0077

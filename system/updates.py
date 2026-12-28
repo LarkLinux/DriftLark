@@ -133,7 +133,18 @@ def refresh():
     return code
 
 
+def check_boot_idle():
+    import larkkernel
+    env = Path("/boot/grub/grubenv")
+    if env.exists():
+        output = subprocess.check_output(["/usr/bin/grub-editenv", str(env), "list"],
+                                         env=ENV, text=True, timeout=15)
+        larkkernel.require_idle(dict(line.split("=", 1) for line in output.splitlines() if "=" in line))
+
+
 def transaction(args, policy, changes=None):
+    if args.command in ("mark-kernel-good", "apply", "repair"):
+        check_boot_idle()
     if args.command == "mark-kernel-good":
         return run("/usr/lib/driftlark/kernel-guard", "--mark-good").returncode
     if args.command in ("apply", "repair") and not on_adequate_power(policy["min_battery_percent"]):

@@ -4,6 +4,7 @@ set -euo pipefail
 umask 077
 export LC_ALL=C
 [[ $# == 4 && $EUID != 0 ]] || { echo 'Usage: sign-kernel.sh VERIFIED_EXPORT NEW_DIR KEY.pem CERT.pem' >&2; exit 2; }
+validator=$(realpath "$(dirname "$0")/../system/larkkernel.py")
 src=$(realpath "$1")
 dest=$(realpath -m "$2")
 key=$(realpath "$3")
@@ -23,6 +24,7 @@ for file in "$images" "$headers" "$meta"; do
     [[ ! -L $file && $file =~ ^[a-z0-9._+~-]+$ ]]
     grep -Fxq "$(sha256sum -- "$file")" SHA256SUMS
 done
+python3 -B "$validator" "$src"
 name=$(dpkg-deb -f "$images" Package)
 release=${name#linux-image-}
 [[ $release =~ ^6\.12\.[0-9]+-[0-9]+-driftlark$ ]]
@@ -63,6 +65,7 @@ for part in image meta; do
 done
 cp "$src/$headers" "$work/export/"
 cd "$work/export"
+python3 -B "$validator" "$PWD"
 sha256sum -- *.deb > SHA256SUMS
 sha256sum --strict -c SHA256SUMS
 mv -T "$work/export" "$dest"

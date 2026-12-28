@@ -152,7 +152,7 @@ class Maintenance(unittest.TestCase):
         (grub / "grubenv").write_bytes(b"test")
         target = admin.menu_target(GRUB, VERSION)
         with patch.object(admin, "kernels", return_value={"knownGood": VERSION, "running": "6.12.1"}), \
-             patch.object(admin, "execute") as run, patch.object(admin, "read") as read:
+             patch.object(admin, "execute") as run, patch.object(admin, "read") as read, patch.object(admin, "secure_boot", return_value=False):
             read.side_effect = ["installed", "/dev/sda2", "part", "next_entry=other"]
             with self.assertRaises(ValueError):
                 admin.boot_good()
