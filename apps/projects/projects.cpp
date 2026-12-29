@@ -363,7 +363,8 @@ QJsonObject Projects::launch(const QString &id, const QStringList &apps, bool al
                     args << "--" << path;
             }
             if (action.value("code").toString() == "ready")
-                action.insert("code", m_spawn("/usr/bin/" + app, args, root) ? "started" : "start_failed");
+                action.insert("code", m_spawn(app == "konsole" && QFileInfo("/usr/bin/larkterminal").isExecutable()
+                    ? QStringLiteral("/usr/bin/larkterminal") : "/usr/bin/" + app, args, root) ? "started" : "start_failed");
         }
         allStarted &= action.value("code").toString() == "started";
         results.replace(i, action);

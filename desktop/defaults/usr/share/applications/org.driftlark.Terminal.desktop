@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=LarkTerminal
+GenericName=Terminal
+GenericName[uk]=Термінал
+Exec=larkterminal
+TryExec=larkterminal
+Icon=utilities-terminal
+StartupWMClass=org.driftlark.Terminal
+Terminal=false
+Categories=System;TerminalEmulator;

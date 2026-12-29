@@ -183,7 +183,7 @@ case "$3" in
         ;;
     desktop)
         cp -a "$repo/desktop/defaults/." "$work/driftlark-desktop/"
-        chmod 0755 "$work/driftlark-desktop/usr/bin/larkfiles" "$work/driftlark-desktop/usr/bin/larksettings"
+        chmod 0755 "$work/driftlark-desktop/usr/bin/larkfiles" "$work/driftlark-desktop/usr/bin/larksettings" "$work/driftlark-desktop/usr/bin/larkterminal"
         install -Dm644 "$repo/desktop/defaults/usr/share/driftlark/glass/wing.png" "$work/driftlark-desktop/usr/share/wallpapers/Driftlark/contents/images/1672x941.png"
         install -Dm755 "$repo/apps/welcome/welcome.py" "$work/driftlark-desktop/usr/bin/driftlark-welcome"
         package driftlark-desktop all "$(deps desktop)" 'Driftlark Wayland integration and desktop applications'

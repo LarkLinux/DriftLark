@@ -3,6 +3,8 @@ LookAndFeelPackage=org.driftlark.desktop
 widgetStyle=Breeze
 
 [General]
+TerminalApplication=larkterminal
+TerminalService=org.driftlark.Terminal.desktop
 ColorScheme=DriftLarkGlass
 
 [Icons]
