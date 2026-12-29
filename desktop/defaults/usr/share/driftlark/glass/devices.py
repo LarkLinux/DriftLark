@@ -46,6 +46,11 @@ def parse_volume(text):
     return min(100,int(match[1]))
 
 
+def backlight_available():
+    # Without a class filter brightnessctl may pick a keyboard LED.
+    return bool(shutil.which('brightnessctl') and any(Path('/sys/class/backlight').glob('*')))
+
+
 class DevicePage:
     def __init__(self,panel,layout,info,action):
         self.panel,self.layout,self.info,self.action=panel,layout,info,action
@@ -171,9 +176,9 @@ class DevicePage:
                     lambda:self.read(['bluetoothctl','devices'],devices)))
 
     def page_display(self):
-        if shutil.which('brightnessctl'):
-            self.level('Яркость',['brightnessctl','-m'],parse_volume,
-                       lambda x:['brightnessctl','set',str(x)+'%'],1)
+        if backlight_available():
+            self.level('Яркость',['brightnessctl','-c','backlight','-m'],parse_volume,
+                       lambda x:['brightnessctl','-c','backlight','set',str(x)+'%'],1)
         def outputs(data):
             for screen in json.loads(data)['outputs']:
                 if not screen.get('enabled'):
@@ -329,13 +334,13 @@ class DevicePage:
     def page_users(self):
         self.info(Path.home().name+'   ·   '+str(Path.home()))
         self.read(['id','-Gn'],lambda groups:self.info('Группы · '+groups))
-        self.action('Изменить пароль в терминале',lambda:spawn('konsole','--hold','-e','passwd'))
+        self.action('Изменить пароль в терминале',lambda:spawn('larkterminal','--hold','-e','passwd'))
 
     def page_updates(self):
         state=self.info('Проверка локальных индексов…')
         self.read(['larkupdate','plan'],lambda text:state.setText(text[:2500] or 'Обновления не найдены'))
-        self.action('История обновлений',lambda:spawn('konsole','--hold','-e','larkupdate','history'))
-        self.action('Открыть план в терминале',lambda:spawn('konsole','--hold','-e','larkupdate','plan'))
+        self.action('История обновлений',lambda:spawn('larkterminal','--hold','-e','larkupdate','history'))
+        self.action('Открыть план в терминале',lambda:spawn('larkterminal','--hold','-e','larkupdate','plan'))
 
     def page_defaults(self):
         for title,mime in [('Папки','inode/directory'),('Браузер','x-scheme-handler/https'),

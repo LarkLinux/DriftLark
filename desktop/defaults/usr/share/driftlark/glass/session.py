@@ -49,6 +49,9 @@ class Inbox:
         self.changed=on_change
         self.rows=[]
         self.last=0
+        self.unread=set()
+        self.timers={}
+        self.duration=-1
         self.conn=Gio.bus_get_sync(Gio.BusType.SESSION,None)
         self.owner=False
         self.cookie=None
@@ -75,9 +78,9 @@ class Inbox:
     def mirrored(self,conn,sender,path,iface,method,params,inv):
         if method=='Notify':
             ident,name,repl,ico,title,body,actions,_,_=params.unpack()
-            print('Plasma event received',ident)
-            self.rows=[r for r in self.rows if r[0]!=-ident]
             self.add(title or name,body,ico,-ident,actions)
+        elif method=='CloseNotification':
+            self.close(-params.unpack()[0],3)
         inv.return_value(None)
     def acquired(self,*args):
         self.owner=True
@@ -90,6 +93,8 @@ class Inbox:
             self.focus(True)
     def focus(self,enabled):
         pref.setValue('focus',enabled)
+        pref.sync()
+        self.changed(False)
         if self.owner:
             return
         try:
@@ -113,27 +118,51 @@ class Inbox:
             inv.return_value(GLib.Variant('(ssss)',('Driftlark','Driftlark','1.0','1.2')))
         elif method=='CloseNotification':
             ident=params.unpack()[0]
-            self.close(ident,3)
+            if any(r[0]==ident and r[6]==sender for r in self.rows):
+                self.close(ident,3)
             inv.return_value(None)
         else:
             name,repl,ico,title,body,actions,hints,timeout=params.unpack()
-            ident=self.add(title or name,body,ico,repl,actions,sender)
+            ident=self.add(title or name,body,ico,repl,actions,sender,timeout)
+            if hints.get('transient') and timeout!=0:
+                timer=self.timers[ident]=QTimer()
+                timer.setSingleShot(True)
+                timer.timeout.connect(lambda:self.close(ident,1))
+                timer.start(timeout if timeout>0 else 6000)
             inv.return_value(GLib.Variant('(u)',(ident,)))
-    def add(self,title,text,ico='',repl=0,actions=(),sender=None):
+    def add(self,title,text,ico='',repl=0,actions=(),sender=None,timeout=-1):
+        self.duration=timeout
         if repl>=0 and not any(r[0]==repl and sender==r[6] for r in self.rows):
             self.last+=1
             repl=self.last
+        self.cancel_timer(repl)
+        self.unread.add(repl)
         self.rows=[r for r in self.rows if r[0]!=repl]
         self.rows.insert(0,(repl,title[:100],text[:400],ico,time.strftime('%H:%M'),list(zip(actions[::2],actions[1::2])),sender))
-        self.rows=self.rows[:60]
+        if len(self.rows)>60:
+            self.close(self.rows[-1][0],1,False)
         self.changed(True)
         return repl
-    def close(self,ident,reason=2):
+    def cancel_timer(self,ident):
+        timer=self.timers.pop(ident,None)
+        if timer:
+            timer.stop()
+            timer.deleteLater()
+
+    def clear_all(self):
+        for row in list(self.rows):
+            self.close(row[0],2,False)
+        self.changed(False)
+
+    def close(self,ident,reason=2,refresh=True):
+        self.cancel_timer(ident)
+        self.unread.discard(ident)
         for r in self.rows:
             if r[0]==ident and r[6]:
                 self.conn.emit_signal(r[6],self.path,self.service,'NotificationClosed',GLib.Variant('(uu)',(ident,reason)))
         self.rows=[r for r in self.rows if r[0]!=ident]
-        self.changed(False)
+        if refresh:
+            self.changed(False)
     def act(self,r,key):
         if r[0]<0:
             self.conn.call(self.service,self.path,'org.kde.NotificationManager','InvokeAction',GLib.Variant('(us)',(-r[0],key)),None,Gio.DBusCallFlags.NONE,3000,None,None)

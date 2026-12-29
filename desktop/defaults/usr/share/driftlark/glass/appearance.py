@@ -180,8 +180,21 @@ class Settings(Window):
         self.nav.setSpacing(4 if short else 7)
 
     def filter_sections(self,text):
-        for button in self.sections.values():
-            button.setVisible(text.strip().casefold() in button.accessibleName().casefold())
+        aliases={
+            'appearance':'dock док theme color glass фон колір тема панель',
+            'audio':'volume microphone sound гучність микрофон громкость',
+            'display':'brightness resolution яскравість яркость разрешение экран',
+            'network':'wi-fi wifi ethernet інтернет мережа сеть',
+            'notifications':'focus баннеры сповіщення не беспокоить',
+            'power':'battery sleep батарея сон живлення',
+            'keyboard':'keyboard layout раскладка мова клавіатура',
+            'storage':'disk диск место диски',
+            'lock':'password пароль блокування',
+        }
+        query=text.strip().casefold()
+        for key,button in self.sections.items():
+            words=' '.join((key,button.accessibleName(),aliases.get(key,'')))
+            button.setVisible(query in words.casefold())
 
         self.no_match.setVisible(all(b.isHidden() for b in self.sections.values()))
 
@@ -231,14 +244,23 @@ class Settings(Window):
         if key=='notifications' and not self.desktop:
             info('Уведомления доступны в запущенном сеансе DriftLark.')
         if key=='notifications' and self.desktop:
-            info('Не беспокоить')
-            v.addWidget(Switch('Не беспокоить',pref.value('focus',False,type=bool),self.desktop.inbox.focus))
+            for setting,caption in [('focus','Не беспокоить'),('banners','Баннеры DriftLark'),
+                                    ('previewBody','Показывать текст в баннерах')]:
+                line=box(h=True)
+                line.addWidget(label(caption,14),1)
+                change=self.desktop.inbox.focus if setting=='focus' else lambda value,k=setting:self.change(k,value)
+                switch=Switch(caption,pref.value(setting,setting!='focus',type=bool),change)
+                if setting=='focus':
+                    self.focus_switch=switch
+                line.addWidget(switch)
+                v.addLayout(line)
+            action('Отправить пробное уведомление',self.desktop.inbox.test_delivery)
             action('Открыть уведомления',lambda:self.desktop.fly('notices'))
         if key=='keyboard':
             info('Сочетания клавиш DriftLark')
             for keys,description in [('Ctrl+F','Поиск'),('Ctrl+W','Закрыть окно'),
                                      ('Ctrl+L','Путь к папке'),('Ctrl+Shift+N','Создать папку'),
-                                     ('Ctrl+H','Скрытые файлы'),('Alt+↑','На уровень выше')]:
+                                     ('Ctrl+N','Создать файл'),('Ctrl+H','Скрытые файлы'),('Alt+↑','На уровень выше')]:
                 info(keys+'    ·    '+description)
         if key=='spaces':
             import session

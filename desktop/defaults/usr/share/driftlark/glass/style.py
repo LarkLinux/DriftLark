@@ -3,7 +3,7 @@ from pathlib import Path
 import functools, os, subprocess
 from PyQt6.QtCore import QPropertyAnimation, QEasingCurve, Qt, QSettings, QSize, QRectF, QPoint, QTimer, QUrl
 from PyQt6.QtGui import (QPainter,QPainterPath,QColor,QPen,QLinearGradient,QPixmap,
-                         QIcon,QRegion,QDesktopServices,QImage,QShortcut,QKeySequence)
+                         QIcon,QDesktopServices,QImage,QShortcut,QKeySequence)
 from PyQt6.QtWidgets import (QDialog,QDialogButtonBox,QApplication,QWidget,QLabel,QPushButton,QToolButton,
     QHBoxLayout,QVBoxLayout,QGridLayout,QLineEdit,QScrollArea,QFrame,QSizePolicy,
     QSlider,QMessageBox,QCheckBox,QButtonGroup,QStackedWidget,QSizeGrip,QMenu)
@@ -118,12 +118,13 @@ def update_style():
     for window in QApplication.topLevelWidgets():
         window.update()
 
-@functools.lru_cache(4)
+@functools.lru_cache(1)
 def backdrop(w,h,blur):
+    # Store only a small texture for the blurred background, even on a 4K display.
+    if blur:
+        w,h=max(1,w//32),max(1,h//32)
     im=QPixmap(str(WALL)).scaled(w,h,Qt.AspectRatioMode.KeepAspectRatioByExpanding,mode)
     im=im.copy((im.width()-w)//2,(im.height()-h)//2,w,h)
-    if blur:
-        im=im.scaled(max(1,w//32),max(1,h//32),Qt.AspectRatioMode.IgnoreAspectRatio,mode).scaled(w,h,Qt.AspectRatioMode.IgnoreAspectRatio,mode)
     return im
 
 class DockButton(QPushButton):
@@ -136,11 +137,60 @@ class DockButton(QPushButton):
         self.setIcon(image)
         self.setFixedSize(side,side)
         self.setStyleSheet('padding:0;border-radius:13px')
-        self.rest=QSize(side-7,side-7)
+        self.state=(False,False,False,False)
+        self.phase=0
+        self.pulse=QTimer(self)
+        self.pulse.setInterval(140)
+        self.pulse.timeout.connect(self.advance)
+        self.rest=QSize(side-8,side-8)
         self.setIconSize(self.rest)
         self.zoom=QPropertyAnimation(self,b'iconSize',self)
         self.zoom.setDuration(140)
         self.zoom.setEasingCurve(QEasingCurve.Type.OutCubic)
+    def indicate(self,running,active,playing,bottom):
+        animate=playing and not pref.value('reduced',False,type=bool)
+        if animate!=self.pulse.isActive():
+            self.pulse.start() if animate else self.pulse.stop()
+        state=(running,active,playing,bottom)
+        if self.state!=state:
+            self.state=state
+            self.setAccessibleDescription('Воспроизведение' if playing else
+                'Активно' if active else 'Запущено' if running else '')
+            self.update()
+
+    def advance(self):
+        self.phase=(self.phase+1)%6
+        self.update()
+
+    def paintEvent(self,event):
+        running,active,playing,bottom=self.state
+        if active:
+            p=QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(QPen(QColor(110,215,255,160),1))
+            p.setBrush(QColor(58,170,255,80))
+            p.drawRoundedRect(QRectF(self.rect()).adjusted(1,1,-1,-1),13,13)
+            p.end()
+        super().paintEvent(event)
+        if not running and not playing:
+            return
+        p=QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        w,h=self.width(),self.height()
+        if running:
+            p.setBrush(QColor('#0b507f' if light else '#f2fbff'))
+            x,y=(w/2,h-3) if bottom else (3,h/2)
+            p.drawEllipse(QRectF(x-2,y-2,4,4))
+        if playing:
+            p.setBrush(QColor('#0b2340'))
+            p.drawRoundedRect(QRectF(w-22,h-21,21,17),6,6)
+            p.setBrush(QColor('#63ebff'))
+            for n in range(4):
+                height=(4,8,11,6,9,5)[(self.phase+n*2+n//2)%6]
+                p.drawRoundedRect(QRectF(w-19+4*n,h-12-height/2,2.5,height),1,1)
+        p.end()
+
     def animate(self,inside):
         self.zoom.stop()
         if pref.value('reduced',False,type=bool):
@@ -166,27 +216,27 @@ class Surface(QWidget):
         self.radius=radius
         self.panel=panel
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-    def resizeEvent(self,event):
-        path=QPainterPath()
-        path.addRoundedRect(QRectF(self.rect()),self.radius,self.radius)
-        self.setMask(QRegion(path.toFillPolygon().toPolygon()))
-        super().resizeEvent(event)
+        # Keep the antialiased alpha fringe. A binary QRegion clips it to a staircase.
     def moveEvent(self,event):
         self.update()
     def paintEvent(self,event):
         p=QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r=QRectF(self.rect()).adjusted(.8,.8,-.8,-.8)
+        # Align the stroke to physical pixels at fractional display scales.
+        dpr=self.devicePixelRatioF()
+        stroke=max(1,round(1.1*dpr))/dpr
+        inset=stroke/2
+        r=QRectF(self.rect()).adjusted(inset,inset,-inset,-inset)
         path=QPainterPath()
-        path.addRoundedRect(r,self.radius,self.radius)
+        path.addRoundedRect(r,self.radius-inset,self.radius-inset)
         p.setClipPath(path)
         screen=self.screen().geometry()
         bg=backdrop(screen.width(),screen.height(),pref.value('blur',True,type=bool))
-        offset=screen.topLeft()-self.geometry().topLeft()
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         if not screen.contains(self.geometry()):
             p.drawPixmap(self.rect(),bg)
         else:
-            p.drawPixmap(offset,bg)
+            p.drawPixmap(screen.translated(-self.geometry().topLeft()),bg)
         t=max(0,min(100,pref.value('opacity',65,type=int)))
         c=QColor('#e9f4ff' if light else '#09132b')
         c.setAlpha(255-int(t*(.85 if light else 1.02)))
@@ -205,9 +255,9 @@ class Surface(QWidget):
             p.fillRect(self.side.width(),0,1,self.height(),QColor(155,190,245,65))
         p.setClipping(False)
         line=QLinearGradient(0,0,r.width(),r.height())
-        for a,b in [(0,'#eafaff'),(.18,'#849db9'),(.57,'#526589'),(1,'#92daf5')]:
+        for a,b in [(0,'#b8d3ed'),(.18,'#829ab9'),(.57,'#586f92'),(1,'#85bcdb')]:
             line.setColorAt(a,QColor(b))
-        p.setPen(QPen(line,1.2))
+        p.setPen(QPen(line,stroke))
         p.drawPath(path)
         p.end()
     def mouseDoubleClickEvent(self,event):
@@ -269,8 +319,8 @@ class Sheet(QDialog):
             self.windowHandle().startSystemMove()
 
     @classmethod
-    def file_name(cls,parent,old):
-        dlg=cls(parent,'Переименовать' if old else 'Новая папка','Имя',
+    def file_name(cls,parent,old,create_file=False):
+        dlg=cls(parent,'Переименовать' if old else ('Новый файл' if create_file else 'Новая папка'),'Имя',
                 'Переименовать' if old else 'Создать')
         if old:
             dlg.input.setText(old.name)

@@ -52,11 +52,16 @@ def register(shell):
                     for name in ("ShowFolders","ShowItems","ShowItemProperties"))
     node=Gio.DBusNodeInfo.new_for_xml(f"""<node>
       <interface name="{MANAGER}">{methods}</interface>
-      <interface name="{SERVICE}"><method name="Settings"><arg type="s" direction="in"/></method></interface>
+      <interface name="{SERVICE}"><method name="DockState"><arg type="s" direction="in"/></method><method name="Settings"><arg type="s" direction="in"/></method></interface>
     </node>""")
     def dispatch(conn,sender,path,interface,method,parameters,invocation):
         try:
-            if method=="Settings":
+            if method=="DockState":
+                if sender!=shell.kwin_owner:
+                    invocation.return_dbus_error("org.driftlark.Error","Invalid window manager")
+                    return
+                shell.window_state(parameters.unpack()[0])
+            elif method=="Settings":
                 shell.show("settings")
                 page=parameters.unpack()[0]
                 view=shell.windows["settings"]

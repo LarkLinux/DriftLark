@@ -3,20 +3,63 @@ import tempfile
 from pathlib import Path
 from unittest.mock import Mock,patch
 import sys
+from PyQt6.QtCore import QSettings
+import style
 import fileops
 from PyQt6.QtWidgets import QPushButton,QApplication
 from style import Sheet,QTimer
 from files import Files
 from appearance import Settings
 
+def check_dock_edges():
+    dock=style.Surface("Dock",26,True)
+    dock.resize(245,64)
+    image=dock.grab().toImage()
+    assert dock.mask().isEmpty()
+    assert image.pixelColor(0,0).alpha()==0
+    scale=image.devicePixelRatio()
+    for y in range(round(5*scale),round(18*scale)):
+        if any(0<image.pixelColor(x,y).alpha()<255 for x in range(round(16*scale))):
+            break
+    else:
+        raise AssertionError("Dock corner lost antialiasing")
+    dock.deleteLater()
+
 def run():
+    check_dock_edges()
     with tempfile.TemporaryDirectory(prefix='drift-ui-') as work:
         root=Path(work)
+        with patch.dict("os.environ",{"XDG_DATA_HOME":str(root)}):
+            trash=fileops.local_trash()
+            (trash/'files').mkdir(parents=True)
+            (trash/'info').mkdir()
+            source=trash/'files'/'note'
+            source.touch()
+            meta=trash/'info'/'note.trashinfo'
+            from urllib.parse import quote
+            original=str(root/'my note')
+            meta.write_bytes(('[Trash Info]\nPath='+quote(original)+'\n').encode())
+            rows=fileops.include_local([])
+            assert rows==[('my note','local-trash:note',original)]
+            assert len(fileops.include_local(rows))==1
+            meta.write_bytes(b'[Trash Info]\nPath=../escape\n')
+            assert fileops.include_local([])==[]
+            import shutil
+            shutil.rmtree(trash)
         view=Files()
         view.open(root)
         view.show()
         QApplication.processEvents()
         assert view.empty.isVisible()
+        with patch.object(Sheet,'file_name',return_value='notes.txt'):
+            view.new_file()
+            note=root/'notes.txt'
+            assert note.read_bytes()==b''
+            note.write_bytes(b'keep')
+            view.new_file()
+            assert note.read_bytes()==b'keep'
+            note.unlink()
+            view.reload()
         assert len(view.findChildren(QPushButton,'windowAction'))==3
         buttons=view.findChildren(QPushButton,'windowAction')
         assert all(b.width()>=30 and b.height()>=30 for b in buttons)
@@ -49,6 +92,9 @@ def run():
         assert view.folder==root
         view.switch()
         assert not view.grid
+        reopened=Files()
+        assert not reopened.grid
+        reopened.deleteLater()
         src=root/'Renamed'
         (src/'test.txt').write_text('data')
         assert fileops.search(root,'test')==[src/'test.txt']
@@ -155,6 +201,10 @@ def run():
                         from PyQt6.QtWidgets import QComboBox,QSlider
                         assert len(page.findChildren(QComboBox))==2
                         assert [bar.value() for bar in page.findChildren(QSlider)]==[54,54]
+            for text,key in [('гучність','audio'),('wifi','network'),('док','appearance')]:
+                settings.search.setText(text)
+                settings.open_first()
+                assert settings.sections[key].isChecked()
             settings.search.setText('Звук')
             settings.open_first()
             assert settings.sections['audio'].isChecked() and not settings.search.text()
@@ -165,5 +215,9 @@ def run():
 if __name__=='__main__':
     from style import QApplication,update_style
     app=QApplication([])
-    update_style()
-    run()
+    with tempfile.TemporaryDirectory() as tmp:
+        store=QSettings(str(Path(tmp)/'glass.ini'),QSettings.Format.IniFormat)
+        with patch('files.pref',store), patch('appearance.pref',store), patch.object(style,'pref',store):
+            update_style()
+            run()
+            store.sync()

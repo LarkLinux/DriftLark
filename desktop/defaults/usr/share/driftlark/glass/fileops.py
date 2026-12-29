@@ -68,6 +68,48 @@ def transfer(sources, folder, move=False):
             exclusive_copy(source,target)
 
 
+def local_trash():
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")/"Trash"
+
+
+def local_entry(name):
+    from urllib.parse import unquote_to_bytes
+    root=local_trash()
+    if not name or name in ('.','..') or '/' in name:
+        raise ValueError('Invalid trash entry')
+    source=root/'files'/name
+    meta=root/'info'/(name+'.trashinfo')
+    if not os.path.lexists(source) or meta.is_symlink() or not meta.is_file():
+        raise ValueError('Missing trash entry')
+    with meta.open('rb') as stream:
+        lines=stream.read(65536).splitlines()
+    if not lines or lines[0]!=b'[Trash Info]':
+        raise ValueError('Invalid trash metadata')
+    path=next((line[5:] for line in lines if line.startswith(b'Path=')),b'')
+    original=os.fsdecode(unquote_to_bytes(path))
+    if not os.path.isabs(original) or chr(0) in original or '..' in Path(original).parts:
+        raise ValueError('Invalid original path')
+    return source,meta,original
+
+
+def include_local(rows):
+    """GVfs may miss a newly trashed file when the previous name was reused."""
+    from collections import Counter
+    known=Counter(row[2] for row in rows)
+    folder=local_trash()/'files'
+    if folder.is_dir():
+        for source in folder.iterdir():
+            try:
+                _,_,path=local_entry(source.name)
+            except (OSError,ValueError):
+                continue
+            if known[path]:
+                known[path]-=1
+            else:
+                rows.append((Path(path).name,'local-trash:'+source.name,path))
+    return rows
+
+
 def trash_entries():
     from gi.repository import Gio
     directory=Gio.File.new_for_uri("trash:///")
@@ -78,7 +120,7 @@ def trash_entries():
         while True:
             info=listing.next_file(None)
             if not info:
-                return rows
+                return include_local(rows)
             original=info.get_attribute_byte_string("trash::orig-path")
             rows.append((info.get_display_name(),listing.get_child(info).get_uri(),
                          os.fsdecode(original) if original else ""))
@@ -89,6 +131,14 @@ def trash_entries():
 def restore(entries):
     from gi.repository import Gio
     for _,uri,original in entries:
+        if uri.startswith('local-trash:'):
+            source,meta,path=local_entry(uri.removeprefix('local-trash:'))
+            if path!=original or os.path.lexists(original):
+                raise ValueError(f'Нельзя восстановить без замены: {original}')
+            Gio.File.new_for_path(str(source)).move(Gio.File.new_for_path(original),
+                Gio.FileCopyFlags.NOFOLLOW_SYMLINKS,None,None)
+            meta.unlink()
+            continue
         item=Gio.File.new_for_uri(uri)
         if not uri.startswith("trash:///") or not os.path.isabs(original):
             raise ValueError("Не удалось определить исходную папку")

@@ -33,6 +33,11 @@ def inputs(root):
                 continue
             if (any(s.startswith(".") for s in rel.parts)
                     and rel.as_posix() != "desktop/defaults/etc/skel/.local/share/applications/org.kde.plasma-welcome.desktop"
+                    and rel.as_posix() not in {
+                        "desktop/defaults/etc/skel/.config/autostart/org.kde.discover.notifier.desktop",
+                        "desktop/defaults/etc/skel/.config/autostart/org.kde.kdeconnect.daemon.desktop",
+                        "desktop/defaults/etc/skel/.config/autostart/org.kde.xwaylandvideobridge.desktop",
+                    }
                     or path.suffix.lower() in {".gpg", ".asc", ".key", ".pem", ".pfx", ".iso", ".vdi", ".qcow2", ".deb"}
                     or not re.fullmatch(r"[a-zA-Z0-9_./+@-]+", rel.as_posix())):
                 raise ValueError(f"unexpected source: {rel}")

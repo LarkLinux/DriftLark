@@ -74,7 +74,7 @@ class Files(Window):
         self.history=[]
         self.index=-1
         self.job=None
-        self.order='name'
+        self.order=pref.value('files/order','name')
         self.in_trash=False
         self.recent_mode=False
         self.cut_urls=[]
@@ -89,8 +89,8 @@ class Files(Window):
         self.tabs.currentChanged.connect(self.activate_tab)
         self.tabs.tabCloseRequested.connect(self.close_tab)
         self.tabs.hide()
-        self.grid=True
-        self.hidden=False
+        self.grid=pref.value('files/grid',True,type=bool)
+        self.hidden=pref.value('files/hidden',False,type=bool)
         self.provider=QFileIconProvider()
         self.links={}
         for path,text,sym in [(home,'Домашняя','user-home'),*[(p,dirs[p],'folder') for p in dirs if p.exists() and p.name not in ('Public','Templates')]]:
@@ -100,15 +100,16 @@ class Files(Window):
         self.link('Корзина','user-trash',self.show_trash)
         self.nav.addStretch()
         self.drive=self.link('Накопители','drive-harddisk',self.volumes)
-        self.back=btn('‹',lambda:self.go(-1),'Назад')
-        self.forward=btn('›',lambda:self.go(1),'Вперёд')
+        self.back=btn('',lambda:self.go(-1),'Назад','back',18)
+        self.forward=btn('',lambda:self.go(1),'Вперёд','forward',18)
         self.address=QLineEdit()
         self.address.setAccessibleName('Путь к папке')
         self.address.returnPressed.connect(self.navigate)
-        for b in [self.back,self.forward,btn('↑',lambda:self.open(self.folder.parent),'На уровень выше'),self.address,btn('☷',self.switch,'Список или плитки')]:
+        self.mode=btn('',self.switch,'Список или плитки','list',18)
+        for b in [self.back,self.forward,btn('',lambda:self.open(self.folder.parent),'На уровень выше','up',18),self.address,self.mode]:
             self.tools.addWidget(b)
-        self.tools.addWidget(btn('+',lambda:self.new_tab(self.folder),'Новая вкладка'))
-        self.tools.addWidget(btn('⋯',self.actions,'Действия'))
+        self.tools.addWidget(btn('',lambda:self.new_tab(self.folder),'Новая вкладка','new-tab',18))
+        self.tools.addWidget(btn('',self.actions,'Действия','more',18))
         self.body.addWidget(self.tabs)
         sub=box(h=True)
         self.heading=label('',19,True)
@@ -124,7 +125,7 @@ class Files(Window):
         self.query.returnPressed.connect(self.search_tree)
         self.searching=False
         sub.addWidget(self.query)
-        sub.addWidget(btn('+  Папка',self.mkdir,'Новая папка'))
+        sub.addWidget(btn('Папка',self.mkdir,'Новая папка','folder-add',18))
         self.heading.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
         sub.setStretch(0,3)
         self.body.addLayout(sub)
@@ -152,7 +153,7 @@ class Files(Window):
         self.body.addWidget(self.status)
         self.watch=QFileSystemWatcher(self)
         self.watch.directoryChanged.connect(self.changed)
-        for key,fn in [('Ctrl+L',lambda:(self.address.setFocus(),self.address.selectAll())),('Alt+Right',lambda:self.go(1)),('Alt+Up',lambda:self.open(self.folder.parent)),('Ctrl+F',self.query.setFocus),('Alt+Left',lambda:self.go(-1)),('Ctrl+H',self.dotfiles),('Ctrl+Shift+N',self.mkdir),('F5',self.reload),('F2',self.rename),('Ctrl+C',self.copy),('Ctrl+X',lambda:self.copy(True)),('Ctrl+V',self.paste),
+        for key,fn in [('Ctrl+L',lambda:(self.address.setFocus(),self.address.selectAll())),('Alt+Right',lambda:self.go(1)),('Alt+Up',lambda:self.open(self.folder.parent)),('Ctrl+F',self.query.setFocus),('Alt+Left',lambda:self.go(-1)),('Ctrl+H',self.dotfiles),('Ctrl+Shift+N',self.mkdir),('Ctrl+N',self.new_file),('F5',self.reload),('F2',self.rename),('Ctrl+C',self.copy),('Ctrl+X',lambda:self.copy(True)),('Ctrl+V',self.paste),
                        ('Delete',self.trash_selection),('Alt+Return',self.properties),
                        ('Ctrl+T',lambda:self.new_tab(self.folder)),('Ctrl+Shift+W',lambda:self.close_tab(self.tabs.currentIndex())),
                        ('Ctrl+Tab',lambda:self.tabs.setCurrentIndex((self.tabs.currentIndex()+1)%self.tabs.count()))]:
@@ -184,8 +185,13 @@ class Files(Window):
         super().showEvent(event)
     def switch(self):
         self.grid=not self.grid
+        pref.setValue('files/grid',self.grid)
         self.layout_items()
     def layout_items(self):
+        import art,style
+        name='list' if self.grid else 'grid'
+        self.mode.setProperty('symbol',name)
+        self.mode.setIcon(art.symbol(name,style.light))
         self.items.setViewMode(QListView.ViewMode.IconMode if self.grid else QListView.ViewMode.ListMode)
         self.items.setMovement(QListView.Movement.Static)
         self.items.setDragEnabled(True)
@@ -194,6 +200,7 @@ class Files(Window):
         self.items.setGridSize(QSize(164,128) if self.grid else QSize())
     def dotfiles(self):
         self.hidden=not self.hidden
+        pref.setValue('files/hidden',self.hidden)
         self.reload()
     def go(self,step):
         if 0<=self.index+step<len(self.history):
@@ -434,6 +441,7 @@ class Files(Window):
 
     def sort_by(self,key):
         self.order=key
+        pref.setValue('files/order',key)
         self.reload()
 
     def permissions(self,path):
@@ -496,6 +504,8 @@ class Files(Window):
 
     def actions(self):
         menu=QMenu(self)
+        if not self.in_trash and not self.recent_mode:
+            menu.addAction('Новый файл',self.new_file)
         menu.addAction('Новая вкладка',lambda:self.new_tab(self.folder))
         menu.addAction('Скрытые файлы',self.dotfiles).setCheckable(True)
         menu.actions()[-1].setChecked(self.hidden)
@@ -511,7 +521,7 @@ class Files(Window):
             menu.addAction('Восстановить',self.restore_selection)
         else:
             menu.addAction('Вставить',self.paste)
-            menu.addAction('Открыть терминал',lambda:spawn('konsole','--workdir',str(self.folder)))
+            menu.addAction('Открыть терминал',lambda:spawn('larkterminal','--workdir',str(self.folder)))
         menu.exec(self.address.mapToGlobal(self.address.rect().bottomRight()))
         menu.deleteLater()
 
@@ -520,13 +530,13 @@ class Files(Window):
             if p not in dirs:
                 return icon('files')
             pm=icon('files').pixmap(96,96)
-            symbol={'Документы':'▤','Загрузки':'↓','Изображения':'▧','Видео':'▷','Музыка':'♫','Рабочий стол':'▣'}.get(dirs[p],'')
+            from art import symbol
+            mark={'Документы':'documents','Загрузки':'downloads','Изображения':'pictures',
+                  'Видео':'videos','Музыка':'music-note','Рабочий стол':'computer'}.get(dirs[p])
+            if not mark:
+                return icon('files')
             painter=QPainter(pm)
-            painter.setPen(QColor('white'))
-            font=painter.font()
-            font.setPixelSize(31)
-            painter.setFont(font)
-            painter.drawText(pm.rect().adjusted(0,19,0,0),align.AlignCenter,symbol)
+            painter.drawPixmap(29,35,symbol(mark,False).pixmap(38,38))
             painter.end()
             return QIcon(pm)
         if p.suffix.lower() in ('.png','.jpg','.jpeg','.webp') and p.stat().st_size<8*1024*1024:
@@ -561,7 +571,7 @@ class Files(Window):
                     elif self.order=='type':
                         key=p.suffix.casefold()
                 except OSError:
-                    key=0
+                    key=0 if self.order in ('mtime','size') else ''
                 return not p.is_dir(),key,p.name.casefold()
             paths=[] if self.recent_mode else sorted((p for p in self.folder.iterdir()
                     if self.hidden or not p.name.startswith('.')),key=sort_key)
@@ -597,6 +607,7 @@ class Files(Window):
                 return
             self.items.clear()
             self.searching=True
+            self.result_query=text
             for path in paths:
                 item=QListWidgetItem(icon('files' if path.is_dir() else 'text-x-generic'),str(path.relative_to(folder)))
                 item.setToolTip(str(path))
@@ -606,7 +617,7 @@ class Files(Window):
         self.run_job(lambda:fileops.search(folder,text,hidden),results)
 
     def filter(self,text):
-        if self.searching and not text:
+        if self.searching and text.casefold()!=self.result_query:
             self.searching=False
             self.reload()
             return
@@ -647,6 +658,8 @@ class Files(Window):
                 menu.addAction('В корзину',self.trash_selection)
             menu.addAction('Вставить',self.paste)
             menu.addAction('Новая папка',self.mkdir)
+            if not self.recent_mode:
+                menu.addAction('Новый файл',self.new_file)
         menu.exec(self.items.viewport().mapToGlobal(pos))
         menu.deleteLater()
 
@@ -665,6 +678,30 @@ class Files(Window):
             event.ignore()
             return
         super().closeEvent(event)
+
+    def new_file(self):
+        if self.in_trash or self.recent_mode:
+            return
+        name=Sheet.file_name(self,None,create_file=True)
+        if not name or '/' in name or name in ('.','..'):
+            return
+        path=self.folder/name
+        try:
+            path.touch(exist_ok=False)
+        except FileExistsError:
+            self.status.setText('Такое имя уже занято')
+            return
+        except OSError as error:
+            self.status.setText(str(error))
+            return
+        self.query.clear()
+        self.reload()
+        for index in range(self.items.count()):
+            item=self.items.item(index)
+            if item.toolTip()==str(path):
+                self.items.setCurrentItem(item)
+                self.items.scrollToItem(item)
+                break
 
     def mkdir(self):
         if self.in_trash or self.recent_mode:
