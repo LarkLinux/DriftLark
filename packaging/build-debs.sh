@@ -199,31 +199,43 @@ case "$3" in
         ;;
     installer)
         installer="$work/driftlark-installer"
-        configuration="$installer/usr/share/driftlark-installer/calamares"
-        install -Dm644 "$repo/installer/settings.conf" "$configuration/settings.conf"
-        branding="$installer/usr/share/calamares/branding/driftlark"
-        install -Dm644 "$repo/installer/branding.desc" "$branding/branding.desc"
-        ln -s /usr/share/pixmaps/driftlark.png "$branding/driftlark.png"
-        for module in "$repo"/installer/modules/*.conf; do
-            install -Dm644 "$module" "$configuration/modules/$(basename "$module")"
-        done
-        for job in driftlarkguard driftlarklayout driftlarktrace; do
-            for file in module.desc main.py; do
-                install -Dm644 "$repo/installer/modules/$job/$file" \
-                    "$installer/usr/lib/calamares/modules/$job/$file"
+        extra=
+        case "$(cat "$repo/installer/profile")" in
+        native)
+            install -Dm755 "$repo/installer/larkinstall.sh" "$installer/usr/bin/driftlark-install"
+            ;;
+        fallback)
+            extra=', calamares (= 3.3.14-1+driftlark2), x11-xserver-utils'
+            configuration="$installer/usr/share/driftlark-installer/calamares"
+            install -Dm644 "$repo/installer/settings.conf" "$configuration/settings.conf"
+            branding="$installer/usr/share/calamares/branding/driftlark"
+            install -Dm644 "$repo/installer/branding.desc" "$branding/branding.desc"
+            ln -s /usr/share/pixmaps/driftlark.png "$branding/driftlark.png"
+            for module in "$repo"/installer/modules/*.conf; do
+                install -Dm644 "$module" "$configuration/modules/$(basename "$module")"
             done
-        done
-        for module in main plan preferences pages target; do
+            for job in driftlarkguard driftlarklayout driftlarktrace; do
+                for file in module.desc main.py; do
+                    install -Dm644 "$repo/installer/modules/$job/$file" \
+                        "$installer/usr/lib/calamares/modules/$job/$file"
+                done
+            done
+            install -Dm755 "$repo/installer/launch.sh" "$installer/usr/bin/driftlark-install"
+            install -Dm644 "$repo/installer/driftlark-install.desktop" "$installer/usr/share/applications/driftlark-install.desktop"
+            ;;
+        *) echo 'Invalid installer profile' >&2; exit 1 ;;
+        esac
+        for module in main plan preferences pages target worker deployment; do
             install -Dm644 "$repo/installer/larkinstall/$module.py" "$installer/usr/share/driftlark/larkinstall/$module.py"
         done
+        install -Dm644 "$repo/installer/disks.py" "$installer/usr/share/driftlark/larkinstall/disks.py"
+        install -Dm755 "$repo/installer/larkinstall/apply" "$installer/usr/lib/driftlark/larkinstall-apply"
         install -Dm755 "$repo/installer/larkinstall.sh" "$installer/usr/bin/larkinstall"
         install -Dm644 "$repo/installer/larkinstall.desktop" "$installer/usr/share/applications/larkinstall.desktop"
-        install -Dm755 "$repo/installer/launch.sh" "$installer/usr/bin/driftlark-install"
         install -Dm755 "$repo/installer/finalize-target.sh" "$installer/usr/lib/driftlark/finalize-target"
         install -Dm755 "$repo/installer/grub-install.sh" "$installer/usr/lib/driftlark/grub-install"
-        install -Dm644 "$repo/installer/driftlark-install.desktop" "$installer/usr/share/applications/driftlark-install.desktop"
         package driftlark-installer all \
-            'driftlark-live, tzdata, xkb-data, calamares (= 3.3.14-1+driftlark2), rsync, keyutils, pkexec, x11-xserver-utils' \
+            "driftlark-live, tzdata, xkb-data, rsync, fdisk, e2fsprogs, dosfstools, cryptsetup, cryptsetup-initramfs, util-linux, keyutils, pkexec$extra" \
             'Driftlark offline installer and disk policy'
         ;;
     *) exit 2 ;;

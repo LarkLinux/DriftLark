@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=LarkInstall — Plan installation
-Name[uk]=LarkInstall — План встановлення
-Name[ru]=LarkInstall — План установки
+Name=Install DriftLark Linux
+Name[uk]=Встановити DriftLark Linux
+Name[ru]=Установить DriftLark Linux
 Exec=/usr/bin/larkinstall
 Icon=driftlark
 Categories=System;

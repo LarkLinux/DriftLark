@@ -76,7 +76,12 @@ def bundle(root, out):
 def check_debs(directory):
     sys.path.insert(0, str(ROOT / "build"))
     import larkbuild
-    expected = {"driftlark-" + n for n in larkbuild.ALL} | {"calamares"}
+    expected = {"driftlark-" + n for n in larkbuild.ALL}
+    profile = (ROOT / "installer/profile").read_text().strip()
+    if profile not in ("native", "fallback"):
+        raise ValueError("unknown installer profile")
+    if profile == "fallback":
+        expected.add("calamares")
     versions = set()
     for deb in directory.glob("*.deb"):
         fields = subprocess.check_output(["dpkg-deb", "--showformat=${Package}\\t${Version}\\t${Architecture}",

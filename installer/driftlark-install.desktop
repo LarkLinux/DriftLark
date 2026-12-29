@@ -7,3 +7,4 @@ Exec=/usr/bin/driftlark-install
 Icon=driftlark
 Categories=System;
 Terminal=false
+NoDisplay=true

@@ -46,7 +46,8 @@ class BuilderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             records = {"driftlark-" + name: "1" for name in larkbuild.ALL}
-            records["calamares"] = "3.3.14-1+driftlark2"
+            if (ROOT / "installer/profile").read_text().strip() == "fallback":
+                records["calamares"] = "3.3.14-1+driftlark2"
             for name in records:
                 (root / (name + ".deb")).touch()
             def query(args, **kwargs):

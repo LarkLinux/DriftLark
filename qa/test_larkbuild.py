@@ -34,7 +34,9 @@ class Planning(unittest.TestCase):
         self.check_change('kernel/config.fragment', 'kernel')
 
     def test_larkinstall(self):
-        self.check_change('installer/larkinstall/plan.py', 'installer rootfs iso')
+        for source in ('larkinstall/plan.py','larkinstall/worker.py','larkinstall/apply','profile'):
+            self.check_change('installer/'+source, 'installer rootfs iso')
+        self.check_change('installer/disks.py', 'installer live rootfs iso')
 
     def test_desktop_selection(self):
         self.check_change('build/desktop-optional.list', 'rootfs iso')

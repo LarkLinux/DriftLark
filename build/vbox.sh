@@ -57,7 +57,9 @@ if [[ $action == prepare ]]; then
         openssl cpio rsync xz-utils zstd kmod patch live-build debootstrap xorriso \
         squashfs-tools dosfstools mtools apt-utils grub-common initramfs-tools-core \
         nftables tmux pinentry-curses
-    sudo apt-get --no-remove --no-install-recommends build-dep calamares=3.3.14-1
+    if [[ $(cat installer/profile) == fallback ]]; then
+        sudo apt-get --no-remove --no-install-recommends build-dep calamares=3.3.14-1
+    fi
     install -d -m0700 "$out/inputs/public-keys"
     gpg --homedir "$out/inputs/public-keys" --batch --auto-key-locate clear,wkd --locate-keys gregkh@kernel.org
     gpg --homedir "$out/inputs/public-keys" --batch --export "$signer" > "$key.new"
@@ -75,7 +77,9 @@ actual=$(gpg --batch --with-colons --show-keys "$key" | awk -F: '$1=="pub"{want=
 [[ "$actual" == "$signer" ]]
 audit=$(dpkg --audit)
 [[ -z $audit ]] || { echo "$audit" >&2; exit 1; }
-apt-cache showsrc calamares | grep -Fx 'Version: 3.3.14-1' >/dev/null
+if [[ $(cat installer/profile) == fallback ]]; then
+    apt-cache showsrc calamares | grep -Fx 'Version: 3.3.14-1' >/dev/null
+fi
 grub-script-check build/grub.cfg
 if unshare --user --map-root-user --net true 2>/dev/null; then
     unshare --user --map-root-user --net nft --check -f system/root/etc/driftlark/firewall.nft
@@ -106,7 +110,9 @@ fi
 if [[ $action != kernel ]]; then
     mkdir "$run/debs"
     bash packaging/build-debs.sh "$run/debs" all
-    python3 -B build/larkbuild.py packages "$run/debs" calamares
+    if [[ $(cat installer/profile) == fallback ]]; then
+        python3 -B build/larkbuild.py packages "$run/debs" calamares
+    fi
     python3 -B build/vbox_kit.py check-debs "$run/debs"
     (cd "$run/debs"; sha256sum -- *.deb > SHA256SUMS)
     cp --reflink=auto "$run/debs"/*.deb "$run/export/"

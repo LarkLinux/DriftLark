@@ -55,8 +55,10 @@ if [[ -n "${3:-}" ]]; then
     python3 -B "$repo/build/vbox_kit.py" check-debs "$work/debs"
 else
     bash "$repo/packaging/build-debs.sh" "$work/debs" 2>&1 | tee "$work/packages.log"
-    python3 -B "$repo/build/larkbuild.py" packages "$work/debs" calamares \
-        "${previous:+$previous/calamares-source}" 2>&1 | tee "$work/calamares.log"
+    if [[ $(cat "$repo/installer/profile") == fallback ]]; then
+        python3 -B "$repo/build/larkbuild.py" packages "$work/debs" calamares \
+            "${previous:+$previous/calamares-source}" 2>&1 | tee "$work/calamares.log"
+    fi
 fi
 cd "$work"
 if [[ ${DRIFTLARK_LIVE_CACHE:-1} != 0 ]]; then
@@ -148,6 +150,9 @@ compose_live() {
             cmp config/archives/driftlark-optional.build "$pin"
             unlink "$pin"
         fi
+        for tool in bin/larkfiles bin/larksettings bin/larkinstall lib/driftlark/larkinstall-apply lib/x86_64-linux-gnu/libexec/kscreenlocker_greet; do
+            [[ -x "$work/chroot/usr/$tool" ]] || { echo "Missing desktop executable: $tool" >&2; exit 1; }
+        done
         # Check both fresh and restored roots before publishing either one.
         chroot "$work/chroot" dpkg-query -W -f='${Package}\t${db:Status-Status}\n' > desktop-packages.tsv
         awk -F '\t' '
