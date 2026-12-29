@@ -7,7 +7,8 @@
   <a href="https://github.com/LarkLinux/DriftLark/actions/workflows/checks.yml"><img src="https://github.com/LarkLinux/DriftLark/actions/workflows/checks.yml/badge.svg?branch=main" alt="Source checks on main"></a>
 </p>
 <p align="center">
-  <a href="#release-status">Release status</a> ·
+  <a href="#release-status"><strong>Pre-Alpha</strong></a> ·
+  <a href="#liquid-glass">Screenshots</a> ·
   <a href="#using-driftlark">Desktop tools</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#building-driftlark">Build guide</a> ·
@@ -15,21 +16,35 @@
   <a href="#contributing">Contributing</a>
 </p>
 
-DriftLark Linux is a Debian-based distribution for people who write, build, and test software on the same machine they use every day. It pairs KDE Plasma on Wayland with a set of command-line tools for managing development workloads, inspecting hardware, and maintaining the operating system.
+DriftLark Linux is a Debian 13 distribution for developers. Its Liquid Glass desktop runs on KDE Plasma and Wayland. From the terminal, you can check how many build jobs your machine can handle under current memory and power conditions, or compare two coding agents in separate copies of the same Git commit.
 
-How much of a laptop’s CPU and memory should a build use while you’re still working? DriftLark takes current memory pressure and battery power into account when recommending parallelism. For experiments that might change a lot of files, you can give two local coding agents separate copies of the same commit and compare their work before applying a patch.
+## Liquid Glass
+
+![DriftLark desktop with the application dock on the left and session controls at the top](docs/screenshots/desktop.png)
+
+Move the dock to the bottom in LarkSettings, launch an application from the menu, or open a project folder in LarkFiles. Select a screenshot to view it at full size.
+
+| Application menu | Control center |
+| --- | --- |
+| [![Application launcher with the dock at the bottom](docs/screenshots/launcher.png)](docs/screenshots/launcher.png) | [![Desktop controls in the top panel](docs/screenshots/controls.png)](docs/screenshots/controls.png) |
+| **LarkFiles** | **LarkSettings** |
+| [![Home folder in LarkFiles](docs/screenshots/files.png)](docs/screenshots/files.png) | [![Appearance options in LarkSettings](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
+
+These VirtualBox screenshots show the nightly9 desktop package on a nightly6 installation. Some controls still use a mix of Russian and English.
 
 ## Release status
 
-> [!IMPORTANT]
-> **nightly9 is a source snapshot.** Boot and installation testing for this revision is still pending. Use a disposable virtual machine with a dedicated virtual disk for installation tests. This checkout contains no ISO images, prebuilt packages, or private signing keys.
+> [!WARNING]
+> **Pre-Alpha · nightly9** is a development snapshot. LarkInstall can erase the selected disk. Test it in a disposable UEFI virtual machine with a dedicated empty disk.
+
+We tested installation, boot from the virtual disk and account login in VirtualBox. We tested the updated desktop separately. A clean installation from an image built from this revision is still pending.
 
 | Platform | Current target |
 | --- | --- |
 | Architecture and firmware | x86-64 (amd64), UEFI |
 | Base system | Debian 13 (Trixie), systemd, APT and dpkg |
-| Desktop session | KDE Plasma on Wayland |
-| Live media and installation | GRUB, live-build, SquashFS and a customized Calamares 3.3.14-1 |
+| Desktop session | Liquid Glass on KDE Plasma and Wayland |
+| Live media and installation | GRUB, live-build, SquashFS and LarkInstall. The [installer profile](installer/profile) selects `native` by default or `fallback` for Calamares. |
 | Live image kernel | Signed Debian kernel |
 | Development kernel | LarkKernel 6.12.123, revision 1, built as separate DEB packages |
 
@@ -135,7 +150,7 @@ Run only the target you need. The free-space checks below apply to the build fil
 
 | Command | Export | Free space check |
 | --- | --- | ---: |
-| `bash build/vbox.sh packages` | System packages and customized installer | 8 GiB |
+| `bash build/vbox.sh packages` | System packages and selected installer | 8 GiB |
 | `bash build/vbox.sh kernel` | LarkKernel DEBs | 25 GiB |
 | `bash build/vbox.sh iso` | Live ISO and system packages | 40 GiB |
 | `bash build/vbox.sh full` | Live ISO, system packages, and separate kernel DEBs | 60 GiB |
@@ -157,7 +172,7 @@ After transferring the export, repeat the check on the destination with the mani
 
 Use a separate UEFI test VM so the installer has no access to the builder’s disk. Record the Git commit, ISO SHA-256, firmware settings, and virtual hardware before testing.
 
-1. Boot **Try Driftlark Linux** and check the Plasma session, display scaling, input devices, networking, and audio.
+1. Boot **Try Driftlark Linux** and check the Liquid Glass session, display scaling, input devices, networking, and audio.
 2. Reboot from the ISO and choose **Install Driftlark Linux** with an empty virtual disk. Confirm the target disk before accepting partition changes.
 3. Eject the ISO after installation and boot from the virtual disk. Check the new user account and verify that the installed system starts without the Live medium.
 4. Record failures against the [acceptance matrix](qa/matrix.md). Follow the [VM test guide](qa/README.md) for additional disk and boot scenarios.
