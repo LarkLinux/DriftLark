@@ -3,7 +3,8 @@ set -eu
 # Retain the packaged passphrase, keyboard layout and recovery prompts.
 source_theme=/usr/share/plymouth/themes/ceratopsian
 theme=/usr/share/plymouth/themes/driftlark
-if [ -f "$source_theme/ceratopsian.script" ]; then
+test -s "$source_theme/ceratopsian.script"
+{
     install -d "$theme"
     install -m 0644 "$source_theme"/password*.png "$theme/"
     install -m 0644 /usr/share/pixmaps/driftlark.png "$theme/logo.png"
@@ -58,4 +59,9 @@ EOF
         END { if (!found || !replaced || anim) exit 1 }
     ' "$source_theme/ceratopsian.script" > "$theme/driftlark.script"
     printf '%s\n' '[Daemon]' 'Theme=driftlark' > /etc/plymouth/plymouthd.conf
-fi
+}
+test "$(/usr/sbin/plymouth-set-default-theme)" = driftlark
+test -s /usr/share/sddm/themes/driftlark/Main.qml
+test -s /usr/share/sddm/themes/breeze/Main.qml
+test -s /usr/share/driftlark/access/Frame.qml
+grep -qx Current=driftlark /etc/sddm.conf.d/70-driftlark.conf

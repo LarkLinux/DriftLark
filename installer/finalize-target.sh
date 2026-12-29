@@ -42,4 +42,6 @@ init=$(readlink -f /sbin/init)
 test -x "$init"
 "$init" --version >/dev/null
 update-grub
-/usr/bin/python3 -B /usr/lib/driftlark/bootcheck.py installed
+/usr/bin/python3 -B /usr/lib/driftlark/bootcheck.py initial-boot
+grub-set-default 0
+grub-editenv /boot/grub/grubenv list | grep -qx saved_entry=0

@@ -88,13 +88,12 @@ def fingerprints(names, tools=None):
 
 def plan(tools=None):
     result = fingerprints([*ALL, 'calamares'], tools)
-    # The Live image still uses the signed Debian kernel.
+    result['kernel'] = sources(KERNEL)
     result['initramfs'] = key(sources(INIT + ' build/snapshot.txt packaging/base.depends packaging/firmware.depends'),
                               (tools or {}).get('live'))
     result['rootfs'] = key(result, sources(LIVE))
     result['grub'] = sources('build/grub.cfg ' + ART)
     result['iso'] = key(result, sources(MEDIA + ' build/verify-iso.sh build/remaster-media.sh'))
-    result['kernel'] = sources(KERNEL)
     return result
 
 
@@ -212,7 +211,7 @@ def packages(out, profile, previous=''):
 
 
 def render(template, old_template, old_config):
-    tokens = ('@KERNEL_LIVE@', '@APPEND_LIVE@', '@INITRD_LIVE@')
+    tokens = ('@KERNEL_LIVE@', '@APPEND_LIVE@', '@INITRD_LIVE@', '@KERNEL_BACKUP@', '@INITRD_BACKUP@')
     old = old_template.splitlines()
     current = old_config.splitlines()
     if len(old) != len(current):
@@ -221,7 +220,7 @@ def render(template, old_template, old_config):
     for before, after in zip(old, current):
         pattern = re.escape(before)
         found = []
-        for token in tokens:
+        for token in sorted(tokens, key=before.find):
             if token in before:
                 pattern = pattern.replace(re.escape(token), r'(.+?)')
                 found.append(token)

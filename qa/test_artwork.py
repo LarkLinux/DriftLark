@@ -27,7 +27,7 @@ class ArtworkTests(unittest.TestCase):
     def test_live_name_and_splash(self):
         entries = [line.split() for line in (ROOT / "build/grub.cfg").read_text().splitlines()
                    if line.strip().startswith("linux ")]
-        self.assertEqual(len(entries), 3)
+        self.assertEqual(len(entries), 4)
         for args in entries:
             self.assertIn("user-fullname=Driftlark", args)
             self.assertEqual("splash" in args, "driftlark.mode=diagnostics" not in args)

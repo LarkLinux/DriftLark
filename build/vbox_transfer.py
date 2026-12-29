@@ -78,7 +78,9 @@ def manifest(text, stage):
             raise ValueError("invalid or duplicate artifact")
         seen.add(match[2].lower())
         files[match[2]] = match[1]
-    counts = {"full": (17, 1), "kernel": (3, 0), "packages": (14, 0), "iso": (14, 1)}
+    from larkbuild import ALL
+    size = len(ALL) + int((ROOT / "installer/profile").read_text().strip() == "fallback")
+    counts = {"full": (size+3, 1), "kernel": (3, 0), "packages": (size, 0), "iso": (size+3, 1)}
     if tuple(sum(p.endswith(ext) for p in files) for ext in (".deb", ".iso")) != counts[stage]:
         raise ValueError("incomplete export")
     return files

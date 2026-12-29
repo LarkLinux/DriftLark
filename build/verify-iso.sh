@@ -27,11 +27,13 @@ extract /boot/grub/unicode.pf2 "$work/unicode.pf2"
 test -s "$work/unicode.pf2"
 
 checker="$repo/system/bootcheck.py"
-release=$(python3 -B "$checker" live-menu "$work/grub.cfg")
-kernel="/live/vmlinuz-$release"
-initrd="/live/initrd.img-$release"
-extract "$kernel" "$work/vmlinuz"
-extract "$initrd" "$work/initrd"
-python3 -B "$checker" kernel "$work/vmlinuz" "$release"
-bash "$repo/build/check-initramfs.sh" "$work/initrd" "$release"
-printf 'Verified UEFI catalog, %s, %s, and Live initramfs contents\n' "$kernel" "$initrd"
+releases=$(python3 -B "$checker" live-menu "$work/grub.cfg")
+for release in $releases; do
+    kernel="/live/vmlinuz-$release"
+    initrd="/live/initrd.img-$release"
+    extract "$kernel" "$work/vmlinuz-$release"
+    extract "$initrd" "$work/initrd-$release"
+    python3 -B "$checker" kernel "$work/vmlinuz-$release" "$release"
+    bash "$repo/build/check-initramfs.sh" "$work/initrd-$release" "$release"
+    printf 'Verified UEFI catalog, %s, %s, and Live initramfs contents\n' "$kernel" "$initrd"
+done

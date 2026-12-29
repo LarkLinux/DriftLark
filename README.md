@@ -45,10 +45,10 @@ We tested installation, boot from the virtual disk and account login in VirtualB
 | Base system | Debian 13 (Trixie), systemd, APT and dpkg |
 | Desktop session | Liquid Glass on KDE Plasma and Wayland |
 | Live media and installation | GRUB, live-build, SquashFS and LarkInstall. The [installer profile](installer/profile) selects `native` by default or `fallback` for Calamares. |
-| Live image kernel | Signed Debian kernel |
+| Live image kernel | LarkKernel 6.12.123 with Debian fallback |
 | Development kernel | LarkKernel 6.12.123, revision 1, built as separate DEB packages |
 
-The Live image keeps the Debian kernel while LarkKernel goes through boot, driver, Secure Boot, and recovery testing. Even a full build exports LarkKernel separately. Building it does not switch the kernel used by the image.
+The test image starts LarkKernel 6.12.123 by default. Select the Debian recovery kernel in GRUB for troubleshooting. Use a dedicated UEFI test VM with Secure Boot off for this unsigned development kernel. The ISO target requires a verified latest-kernel export from the kernel target.
 
 ## Using DriftLark
 
@@ -153,7 +153,7 @@ Run only the target you need. The free-space checks below apply to the build fil
 | `bash build/vbox.sh packages` | System packages and selected installer | 8 GiB |
 | `bash build/vbox.sh kernel` | LarkKernel DEBs | 25 GiB |
 | `bash build/vbox.sh iso` | Live ISO and system packages | 40 GiB |
-| `bash build/vbox.sh full` | Live ISO, system packages, and separate kernel DEBs | 60 GiB |
+| `bash build/vbox.sh full` | Dual-kernel Live ISO and package exports | 60 GiB |
 
 LarkBuild tracks inputs for each component and reuses matching cached outputs. Keep the builder’s output directory between runs. For a change to a system utility, start with the package target and test the resulting DEB before rebuilding the Live image.
 

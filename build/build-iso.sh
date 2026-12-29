@@ -60,6 +60,14 @@ else
             "${previous:+$previous/calamares-source}" 2>&1 | tee "$work/calamares.log"
     fi
 fi
+kernel_input=$(realpath -- "${4:?Supply the verified LarkKernel DEB directory as argument 4}")
+mkdir "$work/kernel"
+cp -- "$kernel_input"/*.deb "$work/kernel/"
+(cd "$work/kernel"; sha256sum -- *.deb) > "$work/kernel.sha256"
+sed -nE 's/^([0-9a-f]{64}  )(\.\/)?([^/]+\.deb)$/\1\3/p' "$kernel_input/SHA256SUMS" | sort -k2 > "$work/kernel.expected"
+cmp "$work/kernel.expected" "$work/kernel.sha256"
+test "$(python3 -B "$repo/system/larkkernel.py" "$work/kernel")" = '6.12.123-1+driftlark'
+cp -- "$work/kernel"/*.deb "$work/debs/"
 cd "$work"
 if [[ ${DRIFTLARK_LIVE_CACHE:-1} != 0 ]]; then
     mode=media
@@ -99,7 +107,7 @@ compose_live() {
         printf 'Pin: version *\nPin-Priority: -1\n'
     } > config/archives/driftlark-optional.build
     cp debs/*.deb config/packages.chroot/
-    printf '%s\n' driftlark-installer driftlark-utils > config/package-lists/driftlark.list.chroot
+    printf '%s\n' driftlark-installer driftlark-utils driftlark-kernel > config/package-lists/driftlark.list.chroot
     install -m 0644 "$repo/build/grub.cfg" config/bootloaders/grub-pc/grub.cfg
     sh "$repo/artwork/install-grub.sh" config/includes.binary
     install -Dm0644 "$repo/build/media-id" config/includes.binary/.disk/driftlark-id
@@ -150,7 +158,7 @@ compose_live() {
             cmp config/archives/driftlark-optional.build "$pin"
             unlink "$pin"
         fi
-        for tool in bin/larkfiles bin/larksettings bin/larkinstall lib/driftlark/larkinstall-apply lib/x86_64-linux-gnu/libexec/kscreenlocker_greet; do
+        for tool in bin/larkfiles bin/larksettings bin/larkterminal bin/larkinstall lib/driftlark/larkinstall-apply lib/x86_64-linux-gnu/libexec/kscreenlocker_greet; do
             [[ -x "$work/chroot/usr/$tool" ]] || { echo "Missing desktop executable: $tool" >&2; exit 1; }
         done
         # Check both fresh and restored roots before publishing either one.
@@ -168,7 +176,14 @@ compose_live() {
                 echo 'The Live system could not be cached. Continuing the ISO build.' >&2
             fi
         fi
+        chroot "$work/chroot" apt-get --no-download check
+        for deb in debs/*.deb; do
+            pkg=$(dpkg-deb -f "$deb" Package)
+            test "$(chroot "$work/chroot" dpkg-query -W -f='${db:Status-Status} ${Version}' "$pkg")" = "installed $(dpkg-deb -f "$deb" Version)"
+        done
         apply_live_product_hooks
+        python3 -B "$repo/system/bootcheck.py" prepare-live "$work/chroot" config/bootloaders/grub-pc/grub.cfg
+        grub-script-check config/bootloaders/grub-pc/grub.cfg
         # Check packaged executable paths and service dependencies in the real root.
         systemd-analyze --root="$work/chroot" --man=no verify \
             driftlark-firewall.service driftlark-refresh.service driftlark-refresh.timer

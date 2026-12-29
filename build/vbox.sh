@@ -101,7 +101,13 @@ if (( free < need * 1024**3 )); then
 fi
 run=$(mktemp -d "$out/run.XXXXXXXX")
 mkdir "$run/export"
-if [[ $action == kernel || $action == full ]]; then
+if [[ $action == iso ]]; then
+    mkdir "$run/kernel"
+    cd "$out/latest-kernel"
+    sha256sum --strict -c SHA256SUMS
+    cp --reflink=auto -- *.deb SHA256SUMS "$run/kernel/"
+    cd "$repo"
+elif [[ $action == kernel || $action == full ]]; then
     bash build/larkkernel.sh "$version" "$revision" "$config" "$key" "$run/kernel"
     (cd "$run/kernel"; sha256sum --strict --quiet -c SHA256SUMS)
     cp --reflink=auto "$run/kernel"/*.deb "$run/export/"
@@ -118,18 +124,15 @@ if [[ $action != kernel ]]; then
     cp --reflink=auto "$run/debs"/*.deb "$run/export/"
 fi
 if [[ $action == full || $action == iso ]]; then
-    # Only the signed Debian kernel is admitted into the image until LarkKernel acceptance.
-    sudo bash build/build-iso.sh "$out/live" iso "$run/debs" | tee "$run/image.log"
-    directory=$(tail -n1 "$run/image.log")
-    directory=${directory%/}
-    [[ $directory == "$out/live/build."* && ${directory##*/} =~ ^build\.[A-Za-z0-9]+$ ]]
-    sudo bash -ec 'cd "$1"; sha256sum --strict --quiet -c SHA256SUMS' verify "$directory"
-    filename=$(sudo awk '$2 ~ /\.iso$/ {print $2}' "$directory/SHA256SUMS")
-    filename=${filename#./}
-    [[ $filename =~ ^[a-zA-Z0-9_.-]+\.iso$ ]]
-    expected=$(sudo awk '$2 ~ /\.iso$/ {print $1}' "$directory/SHA256SUMS")
-    sudo cat "$directory/$filename" > "$run/export/$filename"
-    printf '%s  %s\n' "$expected" "$run/export/$filename" | sha256sum --strict -c -
+    bash build/check-dependencies.sh "$run/debs" "$run/kernel"
+    if [[ $action == iso ]]; then cp --reflink=auto "$run/kernel"/*.deb "$run/export/"; fi
+    # Keep a single sudo session across the build and read-only export.
+    sudo bash build/export-image.sh "$out/live" "$run/debs" "$run/kernel" | (
+        read -r expected filename
+        [[ $expected =~ ^[0-9a-f]{64}$ && $filename =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\.iso$ ]]
+        cat > "$run/export/$filename"
+        printf '%s  %s\n' "$expected" "$run/export/$filename" | sha256sum --strict -c -
+    )
 fi
 (cd "$run/export"; sha256sum -- * > SHA256SUMS; sha256sum --strict -c SHA256SUMS)
 ln -s "$run/export" "$run/ready"

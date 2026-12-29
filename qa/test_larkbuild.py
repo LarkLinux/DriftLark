@@ -30,8 +30,8 @@ class Planning(unittest.TestCase):
     def test_grub(self):
         self.check_change('build/grub.cfg', 'grub iso')
 
-    def test_kernel_is_separate(self):
-        self.check_change('kernel/config.fragment', 'kernel')
+    def test_kernel_invalidates_live(self):
+        self.check_change('kernel/config.fragment', 'kernel rootfs iso')
 
     def test_larkinstall(self):
         for source in ('larkinstall/plan.py','larkinstall/worker.py','larkinstall/apply','profile'):
@@ -97,7 +97,8 @@ class Planning(unittest.TestCase):
 
     def test_real_grub_template(self):
         template = (ROOT / 'build/grub.cfg').read_text()
-        installed = template.replace('@KERNEL_LIVE@', '/live/vmlinuz-6.12').replace(
+        installed = template.replace('@KERNEL_BACKUP@', '/live/vmlinuz-6.11').replace(
+            '@INITRD_BACKUP@', '/live/initrd.img-6.11').replace('@KERNEL_LIVE@', '/live/vmlinuz-6.12').replace(
             '@INITRD_LIVE@', '/live/initrd.img-6.12').replace('@APPEND_LIVE@', 'boot=live components')
         self.assertEqual(lb.render('# test\n' + template, template, installed), '# test\n' + installed)
         with self.assertRaises(ValueError):

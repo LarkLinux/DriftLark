@@ -45,11 +45,16 @@ def check_listing(listing, version, live, encrypted=False):
                 f"{version}: missing encrypted root configuration")
 
 
-def check_initrd(path, version, live, encrypted=False, *, require_hook=False):
+def check_initrd(path, version, live, encrypted=False, *, require_hook=False, splash=False):
     require(path.is_file() and path.stat().st_size, f"{version}: missing or empty initrd")
     listing = subprocess.check_output(["/usr/bin/lsinitramfs", str(path)], text=True,
                                       errors="replace", timeout=180)
     check_listing(listing, version, live, encrypted)
+    if splash:
+        files = {line.removeprefix("./").removeprefix("usr/") for line in listing.splitlines()}
+        for asset in ("driftlark.plymouth", "driftlark.script", "logo.png"):
+            require("share/plymouth/themes/driftlark/" + asset in files, f"{version}: missing {asset}")
+        require(any(name.endswith("/plymouth/script.so") for name in files), "Plymouth script plugin missing")
     if require_hook:
         require("scripts/init-bottom/larkramfs" in {line.removeprefix("./") for line in listing.splitlines()},
                 "LarkRamfs early boot script is missing")
@@ -77,8 +82,28 @@ def entries(text):
     require(current is None, "unclosed GRUB menuentry")
 
 
-def live_menu(text):
-    versions = set()
+PRIMARY = "6.12.123-1-driftlark"
+
+
+def prepare_live(root, template):
+    versions = {p.name.removeprefix("vmlinuz-") for p in (root / "boot").glob("vmlinuz-*")}
+    fallback, = versions - {PRIMARY}
+    require(PRIMARY in versions and fallback.endswith("-amd64"), "expected both boot kernels")
+    text = template.read_text()
+    for tag, version in (("LIVE", PRIMARY), ("BACKUP", fallback)):
+        kernel = "vmlinuz-" + version
+        initrd = "initrd.img-" + version
+        kernel_version(root / "boot" / kernel, version)
+        check_initrd(root / "boot" / initrd, version, True, require_hook=True, splash=True)
+        text = text.replace("@KERNEL_" + tag + "@", "/live/" + kernel)
+        text = text.replace("@INITRD_" + tag + "@", "/live/" + initrd)
+    live_menu(text.replace("@APPEND_LIVE@", "boot=live components"))
+    template.write_text(text)
+
+
+def live_menu(text, both=False):
+    require(re.findall(r"(?m)^\s*set default=(\S+)", text) == ["0"], "unexpected default")
+    versions = []
     modes = []
     for linux, initrd in entries(text):
         match = re.fullmatch(r"/live/vmlinuz-(" + RELEASE.pattern + ")", linux[1])
@@ -93,11 +118,11 @@ def live_menu(text):
         mode = [arg for arg in args if arg.startswith("driftlark.mode=")]
         require(len(mode) <= 1, "duplicate Live mode")
         modes.append(mode[0] if mode else "try")
-        versions.add(version)
-    require(sorted(modes) == ["driftlark.mode=diagnostics", "driftlark.mode=install", "try"],
-            "expected Try, Install and Diagnostics modes")
-    require(len(versions) == 1, "Live modes use different kernels")
-    return versions.pop()
+        versions.append(version)
+    require(modes == ["try", "driftlark.mode=install", "driftlark.mode=diagnostics",
+                      "driftlark.mode=recovery"], "incorrect Live menu order")
+    require(versions[:3] == [PRIMARY]*3 and versions[3].endswith("-amd64"), "incorrect boot kernel")
+    return (PRIMARY, versions[3]) if both else PRIMARY
 
 
 def installed_menu(text, versions):
@@ -184,17 +209,31 @@ def main():
         cmd = sub.add_parser(command)
         cmd.add_argument("file", type=Path)
         cmd.add_argument("version")
+    prepare = sub.add_parser("prepare-live")
+    prepare.add_argument("root", type=Path)
+    prepare.add_argument("template", type=Path)
+    sub.add_parser("initial-boot")
     sub.add_parser("layout")
     sub.add_parser("installed")
     args = parser.parse_args()
     if args.action == "layout":
         layout(Path("/"))
     elif args.action == "live-menu":
-        print(live_menu(args.file.read_text()))
+        print(*live_menu(args.file.read_text(), both=True))
+    elif args.action == "prepare-live":
+        prepare_live(args.root, args.template)
+    elif args.action == "initial-boot":
+        versions = installed(Path("/"))
+        require(PRIMARY in versions and any(v.endswith("-amd64") for v in versions), "missing backup or primary")
+        first, _ = next(entries(Path("/boot/grub/grub.cfg").read_text()))
+        require(first[1] == "/vmlinuz-" + PRIMARY, "wrong first kernel")
+        for version in versions:
+            check_initrd(Path("/boot/initrd.img-" + version), version, False, layout(Path("/")),
+                         require_hook=True, splash=True)
     elif args.action == "kernel":
         kernel_version(args.file, args.version)
     elif args.action == "live-initrd":
-        check_initrd(args.file, args.version, True)
+        check_initrd(args.file, args.version, True, require_hook=True, splash=True)
     else:
         print("Verified installed boot files for", *installed(Path("/")))
 

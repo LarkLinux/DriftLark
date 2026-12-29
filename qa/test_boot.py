@@ -29,11 +29,20 @@ class BootTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.enterContext(patch.object(boot.subprocess, "Popen", side_effect=AssertionError("external command")))
         template = (ROOT / "build/grub.cfg").read_text()
+        template = template.replace("@KERNEL_BACKUP@", "/live/vmlinuz-6.12.122+deb13-amd64").replace(
+            "@INITRD_BACKUP@", "/live/initrd.img-6.12.122+deb13-amd64")
         self.menu = template.replace("@KERNEL_LIVE@", "/live/vmlinuz-" + VERSION).replace(
             "@INITRD_LIVE@", "/live/initrd.img-" + VERSION).replace("@APPEND_LIVE@", "boot=live components")
 
     def test_real_live_template(self):
         self.assertEqual(boot.live_menu(self.menu), VERSION)
+
+    def test_fallback(self):
+        for menu in (self.menu.replace("6.12.122+deb13-amd64", VERSION),
+                     self.menu.replace("set default=0", "set default=3"),
+                     self.menu.replace("6.12.122+deb13-amd64", "6.12.99-amd64", 1)):
+            with self.assertRaises(ValueError):
+                boot.live_menu(menu)
 
     def test_cross_entry_mixup(self):
         line = "    initrd /live/initrd.img-" + VERSION
