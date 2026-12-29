@@ -133,8 +133,8 @@ class SetupPages:
 
     def account_page(self):
         t = self.t
-        self.text(t("Цей профіль матиме права sudo. Для перевірки введіть тестовий пароль. Він не зберігається.",
-                    "This account will have sudo access. Use a test password here. It will not be saved."), 14)
+        self.text(t("Користувач матиме права sudo. Введіть пароль для входу в систему.",
+                    "This account will have sudo access. Enter your sign-in password."), 14)
         for key, caption in [("name",t("Повне ім’я","Full name")), ("login",t("Логін","Username")),
                              ("host",t("Назва комп’ютера","Computer name")), ("password",t("Пароль","Password")),
                              ("repeat",t("Повторіть пароль","Confirm password"))]:

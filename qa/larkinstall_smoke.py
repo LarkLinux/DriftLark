@@ -90,6 +90,45 @@ def run():
             assert w.error == "disk_changed_or_in_use"
             assert w.selected is None and w.result is None and not w.next.isEnabled()
             w.go(0)
+    from PyQt6.QtWidgets import QDialogButtonBox, QLineEdit
+    from unittest.mock import Mock
+    w.live = True
+    w.index = wizard.REVIEW
+    w.selected = disk
+    w.encrypted = True
+    w.secret = ("SampleOnly123", "SampleOnly123")
+    w.result = wizard.plan.review(disk, [disk], True) | w.settings_plan()
+    w.worker = Mock()
+    w.worker.canReadLine.return_value = False
+    w.worker.readAllStandardError.return_value = b""
+    w.render()
+    def check_modal(dialog):
+        key, repeat, erase = dialog.findChildren(QLineEdit)
+        buttons = dialog.findChild(QDialogButtonBox)
+        confirm = next(b for b in buttons.buttons() if buttons.buttonRole(b)==QDialogButtonBox.ButtonRole.AcceptRole)
+        assert not confirm.isEnabled()
+        erase.setText("/dev/test2")
+        key.setText("ExampleOnly123")
+        repeat.setText("ExampleOnly123")
+        assert not confirm.isEnabled()
+        erase.setText("/dev/test")
+        assert confirm.isEnabled()
+        repeat.clear()
+        assert not confirm.isEnabled()
+        repeat.setText("ExampleOnly123")
+        return True
+    with patch("deployment.QDialog.exec", return_value=False):
+        w.next.click()
+        w.worker.start.assert_not_called()
+    with patch("deployment.QDialog.exec", new=check_modal):
+        w.next.click()
+    assert w.busy and w.writing and w.secret is None
+    assert not w.close()
+    assert "SampleOnly123" not in str(w.worker.start.call_args)
+    assert json.loads(w.worker.write.call_args.args[0])["erase"] == disk["path"]
+    w.phase = "done"
+    w.completed(0,wizard.QProcess.ExitStatus.NormalExit)
+    assert w.outcome and not w.busy
     w.close()
     print("LarkInstall preview checks passed")
 

@@ -1,4 +1,4 @@
-"""LarkInstall Live wizard. Read-only installation planning."""
+"""LarkInstall Live wizard. Live deployment with an offline preview."""
 import json
 import sys
 from pathlib import Path
@@ -16,6 +16,7 @@ sys.path.insert(0, str(GLASS))
 import style as ui
 from appearance import Switch
 from pages import SetupPages
+from deployment import Deployment
 
 START, REGION, KEYBOARD, DISK, LAYOUT, ACCOUNT, REVIEW = range(7)
 
@@ -39,12 +40,13 @@ def gib(size):
     return f"{size / plan.GIB:.1f} GiB"
 
 
-class Installer(SetupPages, ui.Window):
+class Installer(Deployment, SetupPages, ui.Window):
     def __init__(self):
         super().__init__("LarkInstall", QIcon(str(LOGO)))
         self.uk = QLocale().name().startswith("uk")
         self.uefi = Path("/sys/firmware/efi").is_dir()
         self.index = START
+        self.setup_deployment()
         self.setup_defaults()
         self.disks = []
         self.selected = self.result = None
@@ -100,11 +102,14 @@ class Installer(SetupPages, ui.Window):
         return uk if self.uk else en
 
     def translate(self):
+        if self.busy:
+            return
         self.uk = not self.uk
         self.render()
 
     def text(self, value, size=15, strong=False):
         item = ui.label(value, size, strong)
+        item.setTextFormat(Qt.TextFormat.PlainText)
         item.setWordWrap(True)
         self.content.addWidget(item)
         return item
@@ -115,6 +120,7 @@ class Installer(SetupPages, ui.Window):
         line = ui.box(panel, True, (16, 12, 16, 12))
         for text, bold in [(key, True), (value, False)]:
             item = ui.label(text, 14, bold)
+            item.setTextFormat(Qt.TextFormat.PlainText)
             item.setWordWrap(True)
             if not bold:
                 item.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -126,6 +132,7 @@ class Installer(SetupPages, ui.Window):
         if index == self.index:
             self.steps[index].setChecked(True)
         if not self.busy and 0 <= index < self.index:
+            self.secret = None
             self.result = None
             self.index = index
             self.render()
@@ -133,14 +140,21 @@ class Installer(SetupPages, ui.Window):
     def advance(self):
         if self.busy or not self.next.isEnabled():
             return
+        if self.outcome is not None:
+            self.close()
+            return
         if self.index == KEYBOARD:
             self.index = DISK
             self.scan()
         elif self.index == ACCOUNT:
             if self.validate_account():
+                if self.live:
+                    self.secret = tuple(self.fields[k].text() for k in ("password","repeat"))
                 self.scan()
         elif self.index == REVIEW:
-            if self.result:
+            if self.live:
+                self.confirm_install()
+            elif self.result:
                 QApplication.clipboard().setText(json.dumps(self.result, indent=2, ensure_ascii=False))
                 self.next.setText(self.t("Скопійовано", "Copied"))
         else:
@@ -186,10 +200,15 @@ class Installer(SetupPages, ui.Window):
             self.index = DISK
             self.selected = self.result = None
             self.disks = []
+            self.secret = None
             self.error = str(exc)
         self.render()
 
     def closeEvent(self, event):
+        if self.writing:
+            event.ignore()
+            return
+        self.secret = None
         self.clear_form()
         if self.busy:
             self.process.kill()
@@ -209,16 +228,22 @@ class Installer(SetupPages, ui.Window):
             b.setToolTip(tip)
             b.setAccessibleName(tip)
         self.language.setText("English" if self.uk else "Українська")
-        self.mode.setText(t("Без запису на диск", "Read-only preview"))
+        self.language.setEnabled(not self.busy)
+        self.mode.setText(t("Встановлення UEFI","UEFI installation") if self.live else t("Без запису на диск", "Read-only preview"))
         self.back.setText(t("Назад", "Back"))
         self.back.setVisible(self.index > 0)
         self.back.setEnabled(not self.busy)
         actions = {KEYBOARD: t("Знайти диски", "Find disks"), ACCOUNT: t("Перевірити план", "Review plan"),
                    REVIEW: t("Копіювати план", "Copy plan")}
+        if self.live:
+            actions[REVIEW] = t("Встановити…", "Install…")
         self.next.setText(actions.get(self.index, t("Далі","Next")))
         self.next.setEnabled(not self.busy and (self.index != DISK or self.selected is not None))
         ui.clear(self.content)
         self.viewport.verticalScrollBar().setValue(0)
+        if self.writing or self.outcome is not None:
+            self.deployment_page()
+            return
         self.title.setText((t("Встановлення DriftLark", "Install DriftLark"), t("Мова й регіон","Language and region"),
                             t("Розкладка клавіатури","Keyboard layout"), t("Виберіть диск", "Choose a disk"),
                             t("Розмітка GPT", "GPT layout"), t("Обліковий запис","User account"),
@@ -238,8 +263,8 @@ class Installer(SetupPages, ui.Window):
                                                   Qt.TransformationMode.SmoothTransformation))
         banner = ui.box(h=True, g=18)
         banner.addWidget(logo)
-        intro = ui.label(t("Перевірте комп’ютер і сплануйте розділи. LarkInstall поки не змінює диск.",
-                           "Check this computer and plan its partitions. LarkInstall does not write to the disk yet."),16)
+        intro = ui.label(t("Виберіть мову, диск і обліковий запис. Запис почнеться лише після підтвердження.",
+                           "Choose a language, disk and account. Writing starts only after confirmation."),16)
         intro.setWordWrap(True)
         banner.addWidget(intro,1)
         self.content.addLayout(banner)
@@ -250,8 +275,8 @@ class Installer(SetupPages, ui.Window):
         if self.ram < plan.MIN_RAM:
             self.text(t("Потрібно щонайменше 3,5 GiB доступної системі пам’яті.",
                         "The system needs at least 3.5 GiB of usable RAM."))
-        self.text(t("Для встановлення відкрийте «Встановити DriftLark Linux» у меню програм Live-сеансу.",
-                    "To install, open “Install DriftLark Linux” in the Live session’s application menu."), 14)
+        self.text(t("Перед встановленням збережіть потрібні файли на іншому диску.",
+                    "Back up important files on another disk before installing."), 14)
 
     def choose(self):
         t = self.t
@@ -319,10 +344,14 @@ class Installer(SetupPages, ui.Window):
             self.row(t("Клавіатура","Keyboard"), " + ".join(settings["keyboard"]).upper())
             self.row(t("Адміністратор","Administrator"), user["fullName"] + " · " + user["username"])
             self.row(t("Назва комп’ютера","Computer name"), user["hostname"])
-            self.text(t("Копія містить ім’я, логін і назву комп’ютера. Пароль не копіюється.",
-                        "The copy includes your name, username and computer name. It excludes the password."))
-            self.text(t("Диск повторно перевірено. План можна скопіювати як JSON. План не застосовується автоматично.",
-                        "Disk rechecked. Copy the plan as JSON for reference. The plan is not applied automatically."))
+            if self.live:
+                self.text(t("Перевірте диск. Після підтвердження всі його розділи буде стерто.",
+                            "Check the disk. Confirmation will erase every partition on it."), 15, True)
+            else:
+                self.text(t("Копія містить ім’я, логін і назву комп’ютера. Пароль не копіюється.",
+                            "The copy includes your name, username and computer name. It excludes the password."))
+                self.text(t("Диск повторно перевірено. План можна скопіювати як JSON. План не застосовується автоматично.",
+                            "Disk rechecked. Copy the plan as JSON for reference. The plan is not applied automatically."))
         if disk["partitions"]:
             self.text(t("Поточні розділи", "Current partitions"), 15, True)
             for part in disk["partitions"]:

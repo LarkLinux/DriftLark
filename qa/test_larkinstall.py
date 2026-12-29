@@ -45,3 +45,34 @@ class Planner(unittest.TestCase):
             self.parse(self.disk, self.disk)
         with self.assertRaisesRegex(ValueError, "uefi_required"):
             plan.inventory('{"ok":false,"code":"uefi_required"}')
+
+class DeploymentTests(unittest.TestCase):
+    def setUp(self):
+        import sys
+        from unittest.mock import patch
+        with patch.object(sys, "path", [str(ROOT/"installer"), str(ROOT/"installer/larkinstall"), *sys.path]):
+            import worker
+        self.worker = worker
+        self.disk = dict(path="/dev/test", bytes=plan.MIN_DISK, model="Demo",
+                         partitions=[], serialSuffix="1234", confirmation="f"*64)
+        self.req = dict(disk=self.disk, erase="/dev/test", settings={}, password="SampleOnly123",
+                        repeat="SampleOnly123", encrypted=False, key="", keyRepeat="")
+        for mock in (patch.object(worker.target, "validate"), patch.object(worker.disks, "inventory",return_value=[self.disk])):
+            mock.start()
+            self.addCleanup(mock.stop)
+
+    def test_reject_stale_confirmation(self):
+        for diff in ({"erase":"/dev/other"}, {"disk":dict(self.disk,confirmation="0"*64)},
+                     {"encrypted":True}, {"key":"unexpected"}, {"encrypted":"no"}, {"previewOnly":True}):
+            with self.assertRaises(ValueError):
+                self.worker.validate(dict(self.req,**diff))
+
+    def test_layout_sectors(self):
+        for size in (512,4096):
+            for secret in ("","SampleOnly123"):
+                layout=self.worker.validate(dict(self.req,encrypted=bool(secret),key=secret,keyRepeat=secret))
+                table=self.worker.script(layout,size).decode()
+                self.assertIn(f"start={3073*plan.MIB//size},", table)
+                self.assertEqual("CA7D7CCB" in table, bool(secret))
+        with self.assertRaises(ValueError):
+            self.worker.script(layout,8192)
