@@ -43,11 +43,16 @@ class Settings(Window):
         self.sidebar_scroll=scroll(self.navigation)
         self.nav.addWidget(self.sidebar_scroll,1)
         for key,caption,sym in [
-            ('system','Система','computer'), ('network','Сеть','network-wireless'),
+            ('system','Система','computer'), ('display','Экран','computer'),
+            ('network','Сеть','network-wireless'),
             ('bluetooth','Bluetooth','preferences-system-bluetooth'), ('audio','Звук','audio-volume-high'),
             ('appearance','Внешний вид','applications-graphics'), ('spaces','Рабочие столы','computer'),
             ('notifications','Уведомления','preferences-desktop-notification'),
-            ('keyboard','Клавиатура','input-keyboard'), ('power','Питание','battery')]:
+            ('keyboard','Клавиатура','input-keyboard'), ('pointer','Мышь и тачпад','input-mouse'),
+            ('power','Питание','battery'),
+            ('lock','Блокировка','system-lock-screen'), ('defaults','Приложения','configure'),
+            ('storage','Накопители','drive-harddisk'), ('time','Дата и время','document-open-recent'),
+            ('users','Пользователь','user-home'), ('updates','Обновления','configure')]:
             b=btn('  '+caption,lambda k=key:self.open_section(k),caption,sym)
             b.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
             b.setFixedHeight(40)
@@ -188,7 +193,6 @@ class Settings(Window):
 
     def open_section(self,key):
         import platform,shutil
-        from center import run
         self.search.clear()
         self.sections[key].setChecked(True)
         self.sidebar_scroll.ensureWidgetVisible(self.sections[key],0,4)
@@ -208,9 +212,11 @@ class Settings(Window):
         def action(title,fn):
             button=btn(title,fn)
             button.setProperty('chip',True)
+            button.setMinimumHeight(38)
             v.addWidget(button)
         def info(text):
             w=label(text,15)
+            w.setTextFormat(Qt.TextFormat.PlainText)
             w.setWordWrap(True)
             v.addWidget(w)
             return w
@@ -220,34 +226,15 @@ class Settings(Window):
             info('Linux '+platform.release())
             info('Процессоры: '+str(os.cpu_count()))
             info('Свободно на диске: %.1f ГБ'%(shutil.disk_usage('/').free/2**30))
-        if key=='network':
-            state=info('Подключения')
-            run(content,['nmcli','-t','-f','NAME,DEVICE','connection','show','--active'],lambda s:state.setText(s or 'Нет активных подключений'))
-            for mode,title in [('on','Включить Wi-Fi'),('off','Отключить Wi-Fi')]:
-                action(title,lambda m=mode:spawn('nmcli','radio','wifi',m))
-        if key=='bluetooth':
-            if any(Path('/sys/class/bluetooth').glob('hci*')):
-                for mode,title in [('on','Включить Bluetooth'),('off','Отключить Bluetooth')]:
-                    action(title,lambda m=mode:spawn('bluetoothctl','power',m))
-            else:
-                info('Адаптер Bluetooth не найден')
-        if key=='audio':
-            info('Громкость')
-            bar=QSlider(Qt.Orientation.Horizontal)
-            bar.setRange(0,100)
-            v.addWidget(bar)
-            import re
-            run(content,['pactl','get-sink-volume','@DEFAULT_SINK@'],lambda s:bar.setValue(int(re.search(r'(\d+)%',s)[1])) if '%' in s else None)
-            bar.sliderReleased.connect(lambda:spawn('pactl','set-sink-volume','@DEFAULT_SINK@',str(bar.value())+'%'))
-            action('Включить или выключить звук',lambda:spawn('pactl','set-sink-mute','@DEFAULT_SINK@','toggle'))
+        from devices import DevicePage
+        DevicePage(content,v,info,action).build(key)
+        if key=='notifications' and not self.desktop:
+            info('Уведомления доступны в запущенном сеансе DriftLark.')
         if key=='notifications' and self.desktop:
             info('Не беспокоить')
             v.addWidget(Switch('Не беспокоить',pref.value('focus',False,type=bool),self.desktop.inbox.focus))
             action('Открыть уведомления',lambda:self.desktop.fly('notices'))
         if key=='keyboard':
-            info('Текущая раскладка')
-            current=info('—')
-            run(content,['setxkbmap','-query'],lambda s:current.setText(s))
             info('Сочетания клавиш DriftLark')
             for keys,description in [('Ctrl+F','Поиск'),('Ctrl+W','Закрыть окно'),
                                      ('Ctrl+L','Путь к папке'),('Ctrl+Shift+N','Создать папку'),
@@ -268,7 +255,7 @@ class Settings(Window):
             import session
             info('Питание от батареи' if any(Path('/sys/class/power_supply').glob('BAT*')) else 'Питание от сети')
             action('Завершение сеанса',session.power)
-        v.addStretch()
+        v.setAlignment(align.AlignTop)
     def change(self,key,value):
         pref.setValue(key,value)
         if key=='dockBottom' and self.desktop:

@@ -30,6 +30,7 @@ SYMBOLS={
     'audio-volume-high':'M3 9H7L12 5V19L7 15H3ZM16 9Q19 12 16 15M19 6Q25 12 19 18',
     'applications-graphics':'M12 2a10 10 0 1 0 0 20a2 2 0 0 0 2-3q-2-4 2-4h2q4 0 4-4Q21 2 12 2M7 10v.5M12 6v.5M17 9v.5M7 15v.5',
     'preferences-desktop-notification':'M5 14V10a7 7 0 0 1 14 0v4l2 3H3ZM10 20q2 3 4 0',
+    'input-mouse':'M5 9a7 7 0 0 1 14 0v6a7 7 0 0 1-14 0ZM12 6v4',
     'input-keyboard':'M2 5H22V19H2ZM6 9h.2M10 9h.2M14 9h.2M18 9h.2M6 12h.2M10 12h.2M14 12h.2M18 12h.2M8 15h8',
     'battery':'M2 6H19V18H2ZM22 10v4M6 10v4M10 10v4M14 10v4',
     'configure':'M3 7h3m6 0h9M3 17h9m6 0h3M6 7a3 3 0 1 0 6 0a3 3 0 1 0-6 0M12 17a3 3 0 1 0 6 0a3 3 0 1 0-6 0',

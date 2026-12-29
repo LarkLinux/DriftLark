@@ -182,7 +182,11 @@ class Surface(QWidget):
         p.setClipPath(path)
         screen=self.screen().geometry()
         bg=backdrop(screen.width(),screen.height(),pref.value('blur',True,type=bool))
-        p.drawPixmap(screen.topLeft()-self.geometry().topLeft(),bg)
+        offset=screen.topLeft()-self.geometry().topLeft()
+        if not screen.contains(self.geometry()):
+            p.drawPixmap(self.rect(),bg)
+        else:
+            p.drawPixmap(offset,bg)
         t=max(0,min(100,pref.value('opacity',65,type=int)))
         c=QColor('#e9f4ff' if light else '#09132b')
         c.setAlpha(255-int(t*(.85 if light else 1.02)))

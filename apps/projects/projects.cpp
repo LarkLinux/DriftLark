@@ -16,7 +16,13 @@
 
 namespace Driftlark {
 namespace {
-const QStringList applications = {"dolphin", "kate", "konsole"};
+const QStringList applications = {"larkfiles", "kate", "konsole"};
+
+// Profiles written before LarkFiles used the old file manager as the action ID.
+QString canonicalApp(const QString &app)
+{
+    return app == "dolphin" ? QStringLiteral("larkfiles") : app;
+}
 constexpr qint64 maxProfileSize = 4 * 1024 * 1024;
 
 QJsonObject failure(const QString &code)
@@ -71,7 +77,7 @@ bool validRecord(const QJsonObject &record)
         return false;
     QStringList seen;
     for (const auto &app : apps) {
-        const auto key = app.toString();
+        const auto key = canonicalApp(app.toString());
         if (!applications.contains(key) || seen.contains(key))
             return false;
         seen.append(key);
@@ -315,12 +321,13 @@ QJsonObject Projects::launch(const QString &id, const QStringList &apps, bool al
     const auto document = project.value("document").toString();
     QStringList configured;
     for (const auto &app : project.value("apps").toArray())
-        configured.append(app.toString());
+        configured.append(canonicalApp(app.toString()));
     const auto selected = apps.isEmpty() ? configured : apps;
     QStringList seen;
     QJsonArray results;
     bool preflightFailed = false;
-    for (const auto &app : selected) {
+    for (const auto &requested : selected) {
+        const auto app = canonicalApp(requested);
         if (!configured.contains(app) || seen.contains(app))
             return failure("invalid_application");
         seen.append(app);
@@ -344,7 +351,7 @@ QJsonObject Projects::launch(const QString &id, const QStringList &apps, bool al
             QStringList args;
             if (canonicalFolder(storedRoot) != root) {
                 action.insert("code", "folder_unavailable");
-            } else if (app == "dolphin") {
+            } else if (app == "larkfiles") {
                 args << "--" << root;
             } else if (app == "konsole") {
                 args << "--workdir" << root;

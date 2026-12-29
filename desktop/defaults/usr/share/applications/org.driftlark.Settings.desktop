@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=LarkSettings
+GenericName[uk]=Налаштування
+GenericName[ru]=Настройки
+Icon=preferences-system
+Terminal=false
+Categories=System;Settings;
+Exec=/usr/bin/larksettings

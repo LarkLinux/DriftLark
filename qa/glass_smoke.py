@@ -1,7 +1,9 @@
 """Run on a real Driftlark desktop via dev/host or with QT_QPA_PLATFORM=offscreen."""
 import tempfile
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock,patch
+import sys
+import fileops
 from PyQt6.QtWidgets import QPushButton,QApplication
 from style import Sheet,QTimer
 from files import Files
@@ -47,15 +49,63 @@ def run():
         assert view.folder==root
         view.switch()
         assert not view.grid
+        src=root/'Renamed'
+        (src/'test.txt').write_text('data')
+        assert fileops.search(root,'test')==[src/'test.txt']
+        other=root/'file.txt'
+        other.write_text('hello')
+        dst=root/'target'
+        dst.mkdir()
+        view.new_tab(dst)
+        assert view.folder==dst
+        view.close_tab(view.tabs.currentIndex())
+        assert view.folder==root
+        with patch.dict(sys.modules,{'gi.repository':Mock()}):
+            from integration import show_files
+            show_files(view,[src.as_uri(),other.as_uri()],'ShowItems')
+            assert len(view.selected())==2
+            view.query.setText('Renamed')
+            assert len(view.selected())==1
+            view.query.clear()
+            with patch('files.QDesktopServices.openUrl') as opened:
+                show_files(view,[other.as_uri()])
+                opened.assert_not_called()
+        fileops.transfer([src,other],dst)
+        assert (dst/'Renamed'/'test.txt').read_text()=='data'
+        other.write_text('changed')
+        for paths,target in [([other],dst),([src],src),([other,other],src)]:
+            try:
+                fileops.transfer(paths,target)
+            except (FileExistsError,ValueError):
+                pass
+            else:
+                raise AssertionError('unsafe transfer')
+        assert (dst/'file.txt').read_text()=='hello'
+        for key in ('mtime','type','name','size'):
+            view.sort_by(key)
+            assert view.items.count()==3
+        vanished=root/'temporary'
+        vanished.mkdir()
+        view.open(vanished)
+        vanished.rmdir()
+        with patch('files.home',root):
+            view.reload()
+            assert view.folder==root
         view.deleteLater()
         print('QA directory operations passed')
     settings=Settings()
     settings.show()
+    from PyQt6.QtTest import QTest
+    if QApplication.platformName().startswith('wayland'):
+        assert QTest.qWaitForWindowExposed(settings,3000)
+        QTest.qWait(150)
     for w,h in [(640,480),(768,540),(819,549),(820,550),(1024,640),(1440,800),(640,480)]:
         settings.resize(w,h)
         QApplication.processEvents()
         settings.layout().activate()
-        assert settings.width()==w and settings.height()==h
+        if QApplication.platformName().startswith('wayland'):
+            QTest.qWait(100)
+        assert settings.width()==w and settings.height()==h,(w,h,settings.size(),settings.minimumSizeHint())
         for pane in (settings.options,settings.sidebar_scroll):
             assert pane.horizontalScrollBar().maximum()==0, (w,h,pane.widget().minimumSizeHint())
         for controls in (settings.sections.values(),settings.themes.buttons(),settings.colors.buttons()):
@@ -70,11 +120,22 @@ def run():
         assert settings.sidebar_scroll.viewport().rect().contains(
             last.mapTo(settings.sidebar_scroll.viewport(),last.rect().center()))
         print('QA settings',w,h,settings.minimumSizeHint())
-    import sys
-    from unittest.mock import Mock
     session=Mock()
     session.workspaces.return_value=(['one'],'one')
-    with patch.dict(sys.modules, {'session':session}):
+    repository=Mock()
+    repository.Gio.AppInfo.get_all_for_type.return_value=[]
+    def fixture(panel,args,done,fail,*extra):
+        if args[0]=='gdbus':
+            fail('org.freedesktop.DBus.Error.UnknownObject')
+        elif args[0]=='pactl':
+            done('54%' if args[1].startswith('get-') else '[{"name":"test","description":"Headphones"}]')
+        elif args[0]=='kscreen-doctor':
+            done('{"outputs":[{"name":"DP-1","enabled":true,"currentModeId":"1","modes":[{"id":1,"size":{"width":1920,"height":1080},"refreshRate":60}]}]}')
+        elif args[0]=='nmcli':
+            done('test:eth0')
+        else:
+            done('10')
+    with patch.dict(sys.modules, {'session':session,'gi.repository':repository}), patch('devices.command',side_effect=fixture):
         import center
         with patch.object(center,'run'), patch('appearance.spawn') as launch:
             settings.desktop=Mock()
@@ -83,6 +144,17 @@ def run():
                 QApplication.processEvents()
                 assert button.isChecked() and settings.heading.text()==button.accessibleName()
                 assert settings.stack.currentIndex()==int(key!='appearance')
+                if key!='appearance':
+                    page=settings.stack.currentWidget()
+                    assert page.horizontalScrollBar().maximum()==0,(key,page.widget().minimumSizeHint())
+                    if key=='pointer':
+                        from PyQt6.QtWidgets import QLabel
+                        assert any(w.isVisible() and 'тачпад' in w.text() and 'UnknownObject' in w.toolTip()
+                                   for w in page.findChildren(QLabel))
+                    if key=='audio':
+                        from PyQt6.QtWidgets import QComboBox,QSlider
+                        assert len(page.findChildren(QComboBox))==2
+                        assert [bar.value() for bar in page.findChildren(QSlider)]==[54,54]
             settings.search.setText('Звук')
             settings.open_first()
             assert settings.sections['audio'].isChecked() and not settings.search.text()

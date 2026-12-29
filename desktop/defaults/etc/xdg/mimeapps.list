@@ -1,0 +1,3 @@
+[Default Applications]
+inode/directory=org.driftlark.Files.desktop;
+x-scheme-handler/trash=org.driftlark.Files.desktop;

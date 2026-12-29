@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Driftlark session panels and native application launcher."""
-import sys,time,pwd,traceback
+import sys,time,pwd,traceback,shutil
 from PyQt6.QtCore import QPropertyAnimation,QLockFile,QStandardPaths
 from style import *
 from art import icon
@@ -35,7 +35,7 @@ class Desktop:
         if DEV:
             QTimer.singleShot(7500,self.refresh_spaces)
             system.plasma("panels().forEach(function(p){p.hiding='autohide';});")
-        if not pref.value('wall-v1',False,type=bool):
+        if not pref.value('wall-v1',False,type=bool) and shutil.which('plasma-apply-wallpaperimage'):
             spawn('plasma-apply-wallpaperimage',str(WALL))
             pref.setValue('wall-v1',True)
         print('Shell ready',self.area)
@@ -88,7 +88,7 @@ class Desktop:
         self.clock.setText(time.strftime('%H:%M'))
         self.panels=[self.left,self.right,self.dock]
         for window in self.windows.values():
-            if window.isVisible() and not window.isMaximized():
+            if not window.isMaximized():
                 window.fit()
         for p in self.panels:
             p.setWindowFlag(flag.WindowDoesNotAcceptFocus)
@@ -114,7 +114,8 @@ class Desktop:
     def start(self,index):
         self.dismiss()
         if index==8:
-            spawn('dolphin','trash:/')
+            self.show('files')
+            self.windows['files'].show_trash()
             return
         key,_,command=apps[index]
         if not command:
@@ -205,7 +206,9 @@ class Desktop:
                 if not hasattr(self,'installed'):
                     self.installed=system.applications()
                 for a in self.installed:
-                    if a.get_id() in ('systemsettings.desktop','org.kde.systemsettings.desktop','systemsettings5.desktop'):
+                    if a.get_id() in ('org.driftlark.Files.desktop','org.driftlark.Settings.desktop',
+                                      'org.kde.dolphin.desktop','systemsettings.desktop',
+                                      'org.kde.systemsettings.desktop','systemsettings5.desktop'):
                         continue
                     name=a.get_display_name()
                     if q.casefold() not in name.casefold():
@@ -287,4 +290,9 @@ if __name__=='__main__':
             traceback.print_exc()
     update_style()
     desktop=Desktop()
+    from integration import register
+    try:
+        desktop.services=register(desktop)
+    except system.GLib.Error:
+        traceback.print_exc()
     sys.exit(app.exec())

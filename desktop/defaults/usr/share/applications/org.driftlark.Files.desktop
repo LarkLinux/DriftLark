@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=LarkFiles
+GenericName[uk]=Файли
+GenericName[ru]=Файлы
+Icon=system-file-manager
+Terminal=false
+Categories=System;FileManager;
+Exec=/usr/bin/larkfiles -- %U
+MimeType=inode/directory;x-scheme-handler/trash;

@@ -9,7 +9,7 @@
 | `driftlark-projects list [строка]` | Поиск по имени без учёта регистра | `projects`, `revision`, `schemaVersion` |
 | `driftlark-projects put REV` | Объект проекта через stdin | Сгенерированный или существующий `id` и обновлённый профиль |
 | `driftlark-projects remove REV UUID` | Ревизия прочитанного профиля, UUID | Обновлённый профиль |
-| `driftlark-projects launch UUID [dolphin kate konsole] [--allow-partial]` | Без списка открываются выбранные в записи приложения | Код операции и `actions` с результатом по каждому приложению |
+| `driftlark-projects launch UUID [larkfiles kate konsole] [--allow-partial]` | Без списка открываются выбранные в записи приложения | Код операции и `actions` с результатом по каждому приложению |
 | `driftlark-projects recover` | Вызывается после согласия восстановить предыдущую копию | Новая ревизия и путь сохранённого повреждённого оригинала |
 
 Пример тела для создания:
@@ -19,7 +19,7 @@
   "name": "Магазин",
   "rootPath": "/home/alex/Проекты/Мой магазин",
   "document": "README.md",
-  "apps": ["dolphin", "kate", "konsole"],
+  "apps": ["larkfiles", "kate", "konsole"],
   "pinned": true
 }
 ```

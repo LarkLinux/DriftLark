@@ -42,7 +42,8 @@ class Planning(unittest.TestCase):
         required=set((ROOT/'packaging/desktop.depends').read_text().splitlines())
         self.assertFalse(required & optional)
         self.assertTrue({'plasma-welcome','plasma-discover','kup-backup'} <= optional)
-        self.assertTrue({'kde-config-screenlocker','plasma-workspace','sddm','dolphin'} <= required)
+        self.assertTrue({'libkscreenlocker6','plasma-workspace','sddm','gvfs','libkscreen-bin'} <= required)
+        self.assertTrue({'dolphin','systemsettings','kde-config-screenlocker'} <= optional)
 
     def test_installer_settings(self):
         self.check_change('installer/settings.conf', 'installer rootfs iso')
