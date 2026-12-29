@@ -153,6 +153,20 @@ def installed(root):
     subprocess.run(["/usr/bin/grub-script-check", str(grub)], check=True, timeout=30)
     fallback = root / "boot/efi/EFI/BOOT/BOOTX64.EFI"
     require(fallback.is_file() and fallback.stat().st_size, "missing UEFI fallback loader")
+    require((fallback.parent / "grubx64.efi").is_file(), "missing signed UEFI GRUB")
+    stub = fallback.parents[1] / "debian/grub.cfg"
+    require(stub.is_file(), "missing signed GRUB prefix configuration")
+    text = stub.read_text()
+    devices = [row.split()[0] for row in (root / "etc/fstab").read_text().splitlines()
+               if len(row.split()) >= 2 and row.split()[1] == "/boot"]
+    require(len(devices) == 1, "missing /boot device")
+    uuid = devices[0].removeprefix("UUID=")
+    if not devices[0].startswith("UUID="):
+        uuid = subprocess.check_output(["blkid", "-s", "UUID", "-o", "value", devices[0]], text=True).strip()
+    require(uuid and re.search(r"(?m)^search\.fs_uuid\s+" + re.escape(uuid) + r"\s+root\b", text)
+            and "/grub" in text and "configfile $prefix/grub.cfg" in text,
+            "signed GRUB configuration does not point to /boot")
+    subprocess.run(["/usr/bin/grub-script-check", str(stub)], check=True, timeout=30)
     versions = set()
     for image in (root / "boot").glob("vmlinuz-*"):
         version = image.name.removeprefix("vmlinuz-")

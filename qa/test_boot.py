@@ -120,6 +120,15 @@ class BootTests(unittest.TestCase):
                 boot.installed(self.root)
             (self.root / "boot/efi/EFI/BOOT/BOOTX64.EFI").write_bytes(b"fixture")
             (self.root / "boot" / ("initrd.img-" + VERSION)).write_bytes(b"fixture")
+            (self.root / "boot/efi/EFI/BOOT/grubx64.efi").write_bytes(b"fixture")
+            stub = self.root / "boot/efi/EFI/debian/grub.cfg"
+            with self.assertRaisesRegex(ValueError, "prefix"):
+                boot.installed(self.root)
+            stub.parent.mkdir()
+            stub.write_text("search.fs_uuid 22 root hd0,gpt2\nset prefix=($root)/grub\nconfigfile $prefix/grub.cfg\n")
+            with self.assertRaisesRegex(ValueError, "/boot"):
+                boot.installed(self.root)
+            stub.write_text(stub.read_text().replace("22 root", "2 root"))
             self.assertEqual(boot.installed(self.root), [VERSION])
             image.write_bytes(content + b"6.1.0\0")
             with self.assertRaisesRegex(ValueError, "does not match"):
