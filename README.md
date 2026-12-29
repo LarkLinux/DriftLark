@@ -20,17 +20,17 @@ DriftLark Linux is a Debian 13 distribution for developers. Its Liquid Glass des
 
 ## Liquid Glass
 
-![DriftLark desktop with the application dock on the left and session controls at the top](docs/screenshots/desktop.png)
+[![DriftLark desktop with the application dock at the bottom and system controls at the top](docs/screenshots/desktop.png)](docs/screenshots/desktop.png)
 
-Move the dock to the bottom in LarkSettings, launch an application from the menu, or open a project folder in LarkFiles. Select a screenshot to view it at full size.
+Open the [application launcher](docs/screenshots/launcher.png) from the top left. In LarkSettings, you can move the dock to the side, choose an accent color and adjust panel transparency. Select any screenshot for a full-size view.
 
-| Application menu | Control center |
-| --- | --- |
-| [![Application launcher with the dock at the bottom](docs/screenshots/launcher.png)](docs/screenshots/launcher.png) | [![Desktop controls in the top panel](docs/screenshots/controls.png)](docs/screenshots/controls.png) |
-| **LarkFiles** | **LarkSettings** |
-| [![Home folder in LarkFiles](docs/screenshots/files.png)](docs/screenshots/files.png) | [![Appearance options in LarkSettings](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
+| LarkFiles · side dock | LarkSettings · appearance |
+| :---: | :---: |
+| [![LarkFiles showing the home folder with the dock on the left](docs/screenshots/files.png)](docs/screenshots/files.png) | [![Theme, accent color and transparency settings](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
+| **Control Center · media playback** | **Notifications · history and search** |
+| [![Volume and playback controls for an active audio track](docs/screenshots/controls.png)](docs/screenshots/controls.png) | [![Two notifications, a search field and the Do Not Disturb switch](docs/screenshots/notifications.png)](docs/screenshots/notifications.png) |
 
-These VirtualBox screenshots show the nightly9 desktop package on a nightly6 installation. Some controls still use a mix of Russian and English.
+These screenshots show the nightly9 desktop packages on a nightly6 installation in VirtualBox. Some interface labels are still untranslated.
 
 ## Release status
 
@@ -55,6 +55,12 @@ The test image starts LarkKernel 6.12.123 by default. Select the Debian recovery
 The examples in this section run **inside DriftLark with the nightly9 packages installed**. If you’re working from a Git checkout on another distribution, start with the [source checks](#getting-started).
 
 ### Work on a project
+
+Open [LarkTerminal](docs/larkterminal.md) from a folder in LarkFiles. Press **Ctrl+Shift+T** to open another tab and **Ctrl+PageUp** or **Ctrl+PageDown** to switch tabs.
+
+[![LarkTerminal with two tabs and a LarkFetch system report](docs/screenshots/terminal.png)](docs/screenshots/terminal.png)
+
+*LarkFetch shows the Debian kernel running in this test VM. The screenshot predates the switch to LarkKernel.*
 
 Run these commands from the project directory to see which build tools DriftLark found and how much work the machine can run in parallel.
 
