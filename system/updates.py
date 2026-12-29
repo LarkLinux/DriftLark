@@ -12,6 +12,7 @@ import subprocess
 import sys
 
 APT = "/usr/bin/apt-get"
+GRUB_ENV = Path("/boot/grub/grubenv")
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C"}
 TIMESTAMP = Path("/var/lib/driftlark/last-refresh")
 KNOWN_GOOD = Path("/var/lib/driftlark/known-good-kernel")
@@ -154,9 +155,8 @@ def refresh():
 
 def check_boot_idle():
     import larkkernel
-    env = Path("/boot/grub/grubenv")
-    if env.exists():
-        output = subprocess.check_output(["/usr/bin/grub-editenv", str(env), "list"],
+    if GRUB_ENV.exists():
+        output = subprocess.check_output(["/usr/bin/grub-editenv", str(GRUB_ENV), "list"],
                                          env=ENV, text=True, timeout=15)
         larkkernel.require_idle(dict(line.split("=", 1) for line in output.splitlines() if "=" in line))
 

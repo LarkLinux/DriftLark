@@ -110,6 +110,7 @@ class Client(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        self.enterContext(patch.object(updates, "GRUB_ENV", self.root / "grubenv"))
         self.args = SimpleNamespace(url=URL, channel="testing", security=True, fingerprint=FP,
                                     action="enable", allow_metered=False, command="apply")
         self.enterContext(patch.object(subprocess, "Popen", side_effect=AssertionError("no external process")))
@@ -197,6 +198,17 @@ class Client(unittest.TestCase):
         for name in ("unmetered", "apt_healthy", "known_good_kernel", "meta_installed", "on_adequate_power"):
             self.enterContext(patch.object(updates, name, return_value=True))
         self.enterContext(patch.object(updates.shutil, "disk_usage", return_value=SimpleNamespace(free=2**32)))
+
+    def test_trial_boot_blocks_apt(self):
+        self.ready()
+        updates.GRUB_ENV.touch()
+        with patch.object(subprocess, "check_output", return_value="next_entry=trial\n") as read_env, \
+             patch.object(updates, "run") as apt, self.assertRaisesRegex(ValueError, "boot selection pending"):
+            updates.recorded(self.args, POLICY)
+        read_env.assert_called_once_with(
+            ["/usr/bin/grub-editenv", str(updates.GRUB_ENV), "list"],
+            env=updates.ENV, text=True, timeout=15)
+        apt.assert_not_called()
 
     def test_failed_refresh_or_simulation(self):
         self.ready()
