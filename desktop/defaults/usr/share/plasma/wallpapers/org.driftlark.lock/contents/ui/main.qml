@@ -3,18 +3,19 @@ import org.kde.plasma.plasmoid 2.0
 import "../../../../../driftlark/access" as Glass
 
 WallpaperItem {
+    Glass.SessionMotion { id: motion }
     Rectangle {
         anchors.fill: parent
         color: "#07132b"
         Image {
             anchors.fill: parent
-            source: "file:///usr/share/wallpapers/Driftlark/contents/images/1672x941.png"
+            source: "../../../../../wallpapers/Driftlark/contents/images/1672x941.png"
             fillMode: Image.PreserveAspectCrop
-            opacity: 0.64
+            opacity: status === Image.Ready ? 0.93 : 0
+            Behavior on opacity { NumberAnimation { duration: motion.ms(380); easing.type: Easing.OutCubic } }
         }
-        Glass.Frame {
+        Glass.LockFace {
             anchors.fill: parent
-            locked: true
         }
     }
 }

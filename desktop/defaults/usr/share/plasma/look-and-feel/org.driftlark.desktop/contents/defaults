@@ -5,7 +5,7 @@ widgetStyle=Breeze
 ColorScheme=DriftLarkGlass
 
 [kdeglobals][Icons]
-Theme=breeze-dark
+Theme=DriftLark
 
 [plasmarc][Theme]
 name=default
@@ -21,3 +21,7 @@ library=org.kde.kwin.aurorae
 theme=org.driftlark.glass
 ButtonsOnLeft=XIA
 ButtonsOnRight=
+
+[kcminputrc][Mouse]
+cursorTheme=DriftLarkCursor
+cursorSize=24

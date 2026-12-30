@@ -8,7 +8,7 @@ TerminalService=org.driftlark.Terminal.desktop
 ColorScheme=DriftLarkGlass
 
 [Icons]
-Theme=breeze-dark
+Theme=DriftLark
 
 [Colors:Window]
 BackgroundNormal=17,30,52

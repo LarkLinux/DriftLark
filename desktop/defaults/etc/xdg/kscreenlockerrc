@@ -8,5 +8,8 @@ Timeout=10
 [Greeter]
 WallpaperPlugin=org.driftlark.lock
 
+[Greeter][LnF][General]
+alwaysShowClock=false
+
 [Greeter][Wallpaper][org.kde.image][General]
 Image=file:///usr/share/wallpapers/Driftlark/contents/images/1672x941.png

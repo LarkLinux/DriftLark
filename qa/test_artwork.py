@@ -60,14 +60,31 @@ class ArtworkTests(unittest.TestCase):
         self.assertIn("Native.Main", (login / "Main.qml").read_text())
         policy = (DESKTOP / "etc/xdg/kscreenlockerrc").read_text()
         for setting in ("LockOnResume=true", "RequirePassword=true", "LockGrace=0",
-                        "WallpaperPlugin=" + lock.name):
+                        "WallpaperPlugin=" + lock.name, "[Greeter][LnF][General]\nalwaysShowClock=false"):
             self.assertIn(setting, policy)
         self.assertEqual(json.loads((lock / "metadata.json").read_text())["KPlugin"]["Id"], lock.name)
         for path in (login / "Main.qml", lock / "contents/ui/main.qml"):
             source = path.read_text()
             directory = re.search(r'import "([^"]+)" as Glass', source)[1]
             self.assertEqual((path.parent / directory).resolve(), (share / "driftlark/access").resolve())
-            self.assertTrue((path.parent / directory / "Frame.qml").is_file())
+            component = "LockFace"
+            self.assertIn("Glass." + component, source)
+            self.assertTrue((path.parent / directory / (component + ".qml")).is_file())
+
+    def test_session_surfaces(self):
+        share = DESKTOP / "usr/share"
+        lock = (share / "driftlark/access/LockFace.qml").read_text()
+        self.assertIn("field.background = entry", lock)
+        self.assertNotIn("field.text", lock)
+        menu = (share / "plasma/look-and-feel/org.driftlark.desktop/contents/logout/Logout.qml").read_text()
+        for kind, signal in (("sleep", "suspendRequested(2)"), ("hibernate", "suspendRequested(4)"),
+                             ("off", "haltRequested()"), ("restart", "rebootRequested()"),
+                             ("offUpdate", "haltUpdateRequested()"), ("restartUpdate", "rebootUpdateRequested()"),
+                             ("logout", "logoutRequested()")):
+            self.assertIn(f'case "{kind}": {signal}', menu)
+        self.assertIn('sequence: "Escape"', menu)
+        self.assertIn('!action.available', menu)
+        self.assertNotIn("Timer {", menu)
 
     def test_glass_application_defaults(self):
         share = DESKTOP / "usr/share"

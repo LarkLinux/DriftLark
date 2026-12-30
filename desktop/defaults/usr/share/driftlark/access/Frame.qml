@@ -2,9 +2,7 @@ import QtQuick
 
 Item {
     id: frame
-    property bool locked: false
     readonly property bool compact: width < 820 || height < 560
-    readonly property string lang: Qt.locale().name.slice(0, 2)
 
     // Leave the center clear for native prompts and bottom row for actions.
     Rectangle {
@@ -27,15 +25,15 @@ Item {
         border.width: 1
         border.color: "#40d2ebff"
         gradient: Gradient {
-            GradientStop { position: 0; color: frame.locked ? "#c0203556" : "#133f85c1" }
-            GradientStop { position: 0.42; color: frame.locked ? "#b70d1b36" : "#080d1b36" }
-            GradientStop { position: 1; color: frame.locked ? "#a7152949" : "#153473a2" }
+            GradientStop { position: 0; color: "#133f85c1" }
+            GradientStop { position: 0.42; color: "#080d1b36" }
+            GradientStop { position: 1; color: "#153473a2" }
         }
     }
     Rectangle {
         x: 24
         y: 24
-        visible: !frame.compact
+        visible: frame.width >= 440 && frame.height >= 360
         width: identity.width + 30
         height: 50
         radius: 25
@@ -53,8 +51,7 @@ Item {
             }
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: frame.locked ? (frame.lang === "uk" ? "Заблоковано" :
-                    frame.lang === "ru" ? "Заблокировано" : "Locked") : "DriftLark"
+                text: "DriftLark"
                 font.pixelSize: 16
                 font.weight: Font.DemiBold
                 color: "#eff6ff"
