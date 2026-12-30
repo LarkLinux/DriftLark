@@ -16,28 +16,36 @@
   <a href="#contributing">Contributing</a>
 </p>
 
-DriftLark Linux is a Debian 13 distribution for developers. Its Liquid Glass desktop runs on KDE Plasma and Wayland. From the terminal, you can check how many build jobs your machine can handle under current memory and power conditions, or compare two coding agents in separate copies of the same Git commit.
+DriftLark Linux is a Debian 13 distribution for developers working on desktops and laptops. Its Liquid Glass shell runs on KDE Plasma and KWin. The developer tools inspect a project, suggest build and test commands, and estimate how many jobs the machine can run with the memory available. You can also [compare two coding agents](#compare-local-coding-agents) in separate worktrees at the same Git commit.
 
 ## Liquid Glass
 
 [![DriftLark desktop with the application dock at the bottom and system controls at the top](docs/screenshots/desktop.png)](docs/screenshots/desktop.png)
 
-Open the [application launcher](docs/screenshots/launcher.png) from the top left. In LarkSettings, you can move the dock to the side, choose an accent color and adjust panel transparency. Select any screenshot for a full-size view.
+Open the [application launcher](docs/screenshots/launcher.png) from the top left. The dock sits at the bottom by default. Drag an icon to reorder it, or press **Esc** to cancel the move. In LarkSettings you can move the dock to the side, enable auto-hide, adjust transparency and choose a motion profile.
 
-| LarkFiles · side dock | LarkSettings · appearance |
+| LarkFiles | LarkSettings |
 | :---: | :---: |
-| [![LarkFiles showing the home folder with the dock on the left](docs/screenshots/files.png)](docs/screenshots/files.png) | [![Theme, accent color and transparency settings](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
-| **Control Center · media playback** | **Notifications · history and search** |
-| [![Volume and playback controls for an active audio track](docs/screenshots/controls.png)](docs/screenshots/controls.png) | [![Two notifications, a search field and the Do Not Disturb switch](docs/screenshots/notifications.png)](docs/screenshots/notifications.png) |
+| [![LarkFiles showing a home folder in grid view](docs/screenshots/files.png)](docs/screenshots/files.png) | [![LarkSettings with theme, accent color and motion controls](docs/screenshots/settings.png)](docs/screenshots/settings.png) |
+| **Control Center** | **Notifications** |
+| [![Network, sound and session controls](docs/screenshots/controls.png)](docs/screenshots/controls.png) | [![Notification search, two sample messages and Do Not Disturb](docs/screenshots/notifications.png)](docs/screenshots/notifications.png) |
 
-These screenshots show the nightly9 desktop packages on a nightly6 installation in VirtualBox. Some interface labels are still untranslated.
+The gallery shows the current desktop packages at 1440 × 900 in an isolated X11 session on a Debian VirtualBox guest. It uses a temporary home directory and sample notifications. The available applications and hardware controls depend on the guest. Select any image to view it at full size.
+
+### Desktop motion
+
+LarkFiles keeps the selected file in focus as the grid or list changes order. In the notification drawer, new messages arrive without clearing your search. The shell can reverse a transition if you click again before it finishes.
+
+In a Wayland session, KWin handles window effects. The DriftLark Genie effect bends a minimizing window toward its dock icon and reverses the motion on restore. The Glass shell uses Qt Widgets through XWayland. Choose **Reduce motion** in LarkSettings to skip transitions in supported components. The [motion audit](docs/motion-audit.md) lists test coverage and hardware checks still to run.
 
 ## Release status
 
 > [!WARNING]
 > **Pre-Alpha · nightly9** is a development snapshot. LarkInstall can erase the selected disk. Test it in a disposable UEFI virtual machine with a dedicated empty disk.
 
-We tested installation, boot from the virtual disk and account login in VirtualBox. We tested the updated desktop separately. A clean installation from an image built from this revision is still pending.
+Earlier builds completed installation, disk boot and login in VirtualBox. We tested the updated desktop components separately. A clean installation from this revision is still pending.
+
+LarkInstall supports automatic disk layout and manual assignment of existing GPT partitions to `/boot/efi`, `/boot` and `/`. Review the target devices and formatting plan before confirming any writes.
 
 | Platform | Current target |
 | --- | --- |
@@ -58,9 +66,9 @@ The examples in this section run **inside DriftLark with the nightly9 packages i
 
 Open [LarkTerminal](docs/larkterminal.md) from a folder in LarkFiles. Press **Ctrl+Shift+T** to open another tab and **Ctrl+PageUp** or **Ctrl+PageDown** to switch tabs.
 
-[![LarkTerminal with two tabs and a LarkFetch system report](docs/screenshots/terminal.png)](docs/screenshots/terminal.png)
+[![LarkTerminal running Fastfetch with the DriftLark bird](docs/screenshots/terminal.png)](docs/screenshots/terminal.png)
 
-*LarkFetch shows the Debian kernel running in this test VM. The screenshot predates the switch to LarkKernel.*
+The `driftlark-fastfetch` package includes the DriftLark logo. Run `fastfetch` for a system report or `fastfetch --format json` for scripts. The screenshot uses `--logo DriftLark` on the Debian test guest, so the kernel shown belongs to that guest.
 
 Run these commands from the project directory to see which build tools DriftLark found and how much work the machine can run in parallel.
 
