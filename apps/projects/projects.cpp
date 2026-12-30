@@ -16,11 +16,12 @@
 
 namespace Driftlark {
 namespace {
-const QStringList applications = {"larkfiles", "kate", "konsole"};
+const QStringList applications = {"larkfiles", "kate", "larkterminal"};
 
 // Profiles written before LarkFiles used the old file manager as the action ID.
 QString canonicalApp(const QString &app)
 {
+    if (app == "konsole") return QStringLiteral("larkterminal");
     return app == "dolphin" ? QStringLiteral("larkfiles") : app;
 }
 constexpr qint64 maxProfileSize = 4 * 1024 * 1024;
@@ -353,7 +354,7 @@ QJsonObject Projects::launch(const QString &id, const QStringList &apps, bool al
                 action.insert("code", "folder_unavailable");
             } else if (app == "larkfiles") {
                 args << "--" << root;
-            } else if (app == "konsole") {
+            } else if (app == "larkterminal") {
                 args << "--workdir" << root;
             } else if (!document.isEmpty()) {
                 const auto path = checkedDocument(root, document);
@@ -363,8 +364,7 @@ QJsonObject Projects::launch(const QString &id, const QStringList &apps, bool al
                     args << "--" << path;
             }
             if (action.value("code").toString() == "ready")
-                action.insert("code", m_spawn(app == "konsole" && QFileInfo("/usr/bin/larkterminal").isExecutable()
-                    ? QStringLiteral("/usr/bin/larkterminal") : "/usr/bin/" + app, args, root) ? "started" : "start_failed");
+                action.insert("code", m_spawn("/usr/bin/" + app, args, root) ? "started" : "start_failed");
         }
         allStarted &= action.value("code").toString() == "started";
         results.replace(i, action);

@@ -33,7 +33,7 @@ declare -A seen=()
 for deb in "$packages"/*.deb; do
     name=$(dpkg-deb -f "$deb" Package)
     case "$name" in
-        driftlark-base|driftlark-desktop|driftlark-projects|driftlark-core|driftlark-base-files|driftlark-release|driftlark-defaults|driftlark-branding|driftlark-firmware|driftlark-security|driftlark-kernel|driftlark-utils|driftlark-keyring|linux-image-*-driftlark|linux-headers-*-driftlark) ;;
+        driftlark-base|driftlark-desktop|driftlark-projects|driftlark-fastfetch|driftlark-core|driftlark-base-files|driftlark-release|driftlark-defaults|driftlark-branding|driftlark-firmware|driftlark-security|driftlark-kernel|driftlark-utils|driftlark-keyring|linux-image-*-driftlark|linux-headers-*-driftlark) ;;
         *) continue ;;
     esac
     arch=$(dpkg-deb -f "$deb" Architecture)

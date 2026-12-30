@@ -1,4 +1,4 @@
-Package: driftlark-base driftlark-core driftlark-base-files driftlark-release driftlark-defaults driftlark-branding driftlark-firmware driftlark-security driftlark-desktop driftlark-projects driftlark-utils driftlark-keyring
+Package: driftlark-base driftlark-core driftlark-base-files driftlark-release driftlark-defaults driftlark-branding driftlark-firmware driftlark-security driftlark-desktop driftlark-projects driftlark-fastfetch driftlark-utils driftlark-keyring
 Pin: origin archive.example.invalid
 Pin-Priority: 500
 

@@ -28,14 +28,13 @@ sudo apt-get install python3 apt-utils dpkg gnupg gpgv openssl pinentry-curses
 
 ```bash
 cd ~/larkbuild/current
-python3 -B system/larkfetch.py
 export GPG_TTY="$(tty)"
 python3 -B release/local_repo.py init
 python3 -B release/local_repo.py publish
 python3 -B release/local_repo.py check
 ```
 
-LarkFetch показує дані поточного гостя. Опції --no-logo і --no-color вимикають пташку та колір. Для скриптів використовуйте --plain або --json.
+У DriftLark пакет driftlark-fastfetch містить Fastfetch із вбудованим логотипом. У Debian-збирачі перевіряйте встановлений пакет командою fastfetch --logo DriftLark. Для скриптів використовуйте fastfetch --format json.
 
 init створює окремий ключ GPG та сертифікат TLS на рік у ~/larkbuild/repo-test. Залиште signing/ і localhost.key у ВМ. Для публічних випусків потрібні окремі ключі.
 
