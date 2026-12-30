@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 MIN_DISK_BYTES = 64 * 1024**3
-COLUMNS = "NAME,KNAME,PATH,TYPE,SIZE,RO,RM,MODEL,SERIAL,WWN,MAJ:MIN,MOUNTPOINTS,PARTUUID,FSTYPE"
+COLUMNS = "NAME,KNAME,PATH,TYPE,SIZE,RO,RM,MODEL,SERIAL,WWN,MAJ:MIN,MOUNTPOINTS,PARTUUID,FSTYPE,PTTYPE,PARTTYPE,START"
 DEVICE_ID = re.compile(r"[0-9]+:[0-9]+\Z")
 
 
@@ -83,7 +83,8 @@ def candidates(tree, live, sequence=disk_sequence, holders=has_holders, fingerpr
             "model": (node.get("model") or "").strip(),
             "serialSuffix": (node.get("serial") or "")[-4:],
             "confirmation": fingerprint(node, seq),
-            "partitions": [{"path": p["path"], "bytes": p["size"], "filesystem": p.get("fstype")}
+            "table": node.get("pttype"),
+            "partitions": [{"type": p.get("parttype"), "start": p.get("start"), "path": p["path"], "bytes": p["size"], "filesystem": p.get("fstype")}
                            for p in parts[1:]],
         })
     return results

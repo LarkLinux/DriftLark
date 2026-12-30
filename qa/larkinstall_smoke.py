@@ -16,6 +16,11 @@ def run():
     wizard.ui.update_style()
     w = wizard.Installer()
     w.show()
+    w.uk = False
+    w.translate()
+    assert w.locale=="uk_UA.UTF-8"
+    w.translate()
+    assert w.locale=="en_US.UTF-8"
     disk = {"path": "/dev/test", "model": "Test", "bytes": 128 * wizard.plan.GIB,
             "confirmation": "a" * 64, "partitions": []}
     data = json.dumps({"ok": True, "disks": [disk]})
@@ -126,6 +131,14 @@ def run():
     assert not w.close()
     assert "SampleOnly123" not in str(w.worker.start.call_args)
     assert json.loads(w.worker.write.call_args.args[0])["erase"] == disk["path"]
+    for step in ("check","partition","format","copy"):
+        w.phase = step
+        w.show_phase()
+    assert w.bar.property("targetStep")==4 and w.log_view.blockCount()==5
+    from PyQt6.QtTest import QTest
+    QTest.qWait(260)
+    assert w.bar.value()==400
+    assert "SampleOnly123" not in w.log_view.toPlainText()
     w.phase = "done"
     w.completed(0,wizard.QProcess.ExitStatus.NormalExit)
     assert w.outcome and not w.busy

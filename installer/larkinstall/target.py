@@ -29,7 +29,7 @@ def validate(settings, password, confirmation):
                                 password, confirmation, prefs.reserved_names())
     if error:
         raise ValueError(error)
-    if account.get("sudo") is not True or account.get("autologin") is not False:
+    if account.get("sudo") is not True or type(account.get("autologin")) is not bool:
         raise ValueError("account_policy")
     if settings["locale"] not in prefs.LOCALES:
         raise ValueError("locale")
@@ -88,3 +88,7 @@ def provision(settings, password, confirmation):
                     "-c", account["fullName"].strip(), "--", login], check=True, env=env)
     subprocess.run(["/usr/sbin/chpasswd"], input=(login + ":" + password + "\n").encode(),
                    check=True, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    if account["autologin"]:
+        replace_config("/etc/sddm.conf.d/95-larkinstall-login.conf",
+                       f"[Autologin]\nUser={login}\nSession=plasma.desktop\nRelogin=false\n")

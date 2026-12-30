@@ -67,6 +67,41 @@ class DeploymentTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.worker.validate(dict(self.req,**diff))
 
+    def test_manual_sizes(self):
+        req = dict(self.req, manual=[768, 3072, 40960])
+        layout = self.worker.validate(req)
+        self.assertEqual([p["startMiB"] for p in layout["partitions"]], [1,769,3841])
+        for invalid in ([], None, [512,2048,65536], [512,1,40960], [True,2048,40960]):
+            with self.assertRaises(ValueError):
+                self.worker.validate(dict(req, manual=invalid))
+
+    def test_existing_partitions(self):
+        from unittest.mock import patch
+        import stat
+        self.disk.update(table="gpt",partitions=[
+            dict(path=f"/dev/test{n}", type=kind, bytes=size*plan.MIB, start=start*2048)
+            for n,kind,size,start in [(1,plan.EFI,1024,1),(2,plan.LINUX,2048,1025),
+                                      (3,plan.LINUX,40960,3073),(4,plan.LINUX,4096,44033)]])
+        choices = dict(zip(plan.MOUNTS, [p["path"] for p in self.disk["partitions"]]))
+        req = dict(self.req, manual=choices, erase="FORMAT /dev/test")
+        with self.assertRaises(ValueError):
+            self.worker.validate(dict(self.req, erase="FORMAT /dev/test"))
+        with self.assertRaises(ValueError):
+            self.worker.validate(dict(self.req, manual=choices))
+        layout = self.worker.validate(req)
+        self.assertFalse(layout["replacesEntireDisk"])
+        self.assertEqual([p["path"] for p in layout["partitions"]], list(choices.values()))
+        for mount,path in [("/", "/dev/test4"),("/boot", "/dev/test3"),
+                           ("/boot/efi","/dev/test4"),("/", "/dev/other3")]:
+            with self.assertRaises(ValueError):
+                self.worker.validate(dict(req,manual={**choices,mount:path}))
+        with patch.object(self.worker.os,"lstat") as info, patch.object(self.worker,"run") as run:
+            info.return_value.st_mode=stat.S_IFBLK
+            with patch.object(self.worker.disks,"inventory",return_value=[]):
+                with self.assertRaises(ValueError):
+                    self.worker.partition(req,layout)
+            run.assert_not_called()
+
     def test_layout_sectors(self):
         for size in (512,4096):
             for secret in ("","SampleOnly123"):

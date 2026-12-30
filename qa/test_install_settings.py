@@ -27,12 +27,15 @@ class Settings(unittest.TestCase):
         target.validate(self.config, self.secret, self.secret)
         for field, bad in (("fullName","X:Y"), ("username","root"), ("username","user\n"),
                            ("username","-option"), ("hostname","localhost"), ("hostname","-bad"),
-                           ("hostname","abc-"), ("hostname","bad host"), ("autologin",True),
+                           ("hostname","abc-"), ("hostname","bad host"), ("autologin","yes"),
                            ("sudo",False)):
             with self.subTest(field=field, value=bad), self.assertRaises(ValueError):
                 cfg = dict(self.config, account={**self.config["account"], field:bad})
                 target.validate(cfg,self.secret,self.secret)
-        for password, repeat in [("short","short"), ("        ","        "),
+        target.validate(self.config, "x", "x")
+        target.validate(dict(self.config, account={**self.config["account"], "autologin":True}),
+                        self.secret, self.secret)
+        for password, repeat in [("",""), ("        ","        "),
                                  (self.secret,"mismatch"), ("line\nbreak","line\nbreak")]:
             with self.assertRaises(ValueError):
                 target.validate(self.config,password,repeat)

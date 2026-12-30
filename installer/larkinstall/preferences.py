@@ -67,7 +67,7 @@ def account_error(name, login, host, password, repeated, reserved):
     if (not re.fullmatch("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", host)
             or host.isdigit() or host in {"localhost","localhost6"}):
         return "host"
-    if len(password) < 8 or not password.strip() or not password.isprintable():
+    if len(password.encode()) > 512 or not password.strip() or not password.isprintable():
         return "password"
     if password != repeated:
         return "repeat"

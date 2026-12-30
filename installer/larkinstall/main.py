@@ -51,6 +51,7 @@ class Installer(Deployment, SetupPages, ui.Window):
         self.disks = []
         self.selected = self.result = None
         self.encrypted = False
+        self.manual = None
         self.error = ""
         self.ram = memory()
         self.busy = False
@@ -105,6 +106,9 @@ class Installer(Deployment, SetupPages, ui.Window):
         if self.busy:
             return
         self.uk = not self.uk
+        self.locale = "uk_UA.UTF-8" if self.uk else "en_US.UTF-8"
+        if self.result is not None:
+            self.result["locale"] = self.locale
         self.render()
 
     def text(self, value, size=15, strong=False):
@@ -193,7 +197,7 @@ class Installer(Deployment, SetupPages, ui.Window):
             if not success:
                 raise ValueError("inventory_unavailable")
             if self.index == ACCOUNT:
-                self.result = plan.review(self.selected, self.disks, self.encrypted)
+                self.result = plan.review(self.selected, self.disks, self.encrypted, self.manual)
                 self.result.update(self.settings_plan())
                 self.index = REVIEW
         except (TypeError, KeyError, ValueError) as exc:
@@ -309,18 +313,93 @@ class Installer(Deployment, SetupPages, ui.Window):
         self.content.addWidget(ui.btn(t("Оновити список", "Refresh disks"), self.scan))
 
     def select(self, disk):
+        if self.selected != disk:
+            self.manual = None
         self.selected = disk
         for button, candidate in zip(self.choices, self.disks):
             button.setChecked(candidate == disk)
         self.next.setEnabled(True)
 
+    def change_layout(self, mode):
+        self.encrypted = False
+        if mode == "existing":
+            self.manual = dict.fromkeys(plan.MOUNTS, "")
+        elif mode == "sizes":
+            self.manual = [1024, 2048, self.selected["bytes"]//plan.MIB - 3074]
+        else:
+            self.manual = None
+        self.render()
+
+    def manual_page(self, disk):
+        from PyQt6.QtWidgets import QSpinBox
+        t = self.t
+        def update(mount=None, value=None):
+            if mount is not None:
+                self.manual[mount] = value
+            try:
+                plan.review(disk, self.disks, False, self.manual)
+                message = t("Перевірте вибрані розділи.", "Review the selected partitions.")
+                if isinstance(self.manual, list):
+                    free = disk["bytes"]//plan.MIB - 2 - sum(self.manual)
+                    message = t("Нерозмічено", "Unallocated") + f" · {free} MiB"
+                valid = True
+            except ValueError:
+                valid = False
+                message = (t("Сума розмірів перевищує місткість диска.", "Sizes exceed disk capacity.")
+                           if isinstance(self.manual, list) else
+                           t("Виберіть три різні розділи GPT. Потрібні один EFI та два Linux.",
+                             "Select three different GPT partitions. You need one EFI and two Linux partitions."))
+            feedback.setText(message)
+            self.next.setEnabled(valid)
+
+        for index, mount in enumerate(plan.MOUNTS):
+            minimum = plan.MINIMUM[index]
+            title = f"{mount}  ·  {'FAT32' if index == 0 else 'ext4'}  ·  ≥ {minimum} MiB"
+            if isinstance(self.manual, list):
+                line = ui.box(h=True)
+                caption = ui.label(title)
+                caption.setWordWrap(True)
+                line.addWidget(caption, 1)
+                size = QSpinBox()
+                size.setAccessibleName(title)
+                size.setRange(minimum, min(2147483647, disk["bytes"]//plan.MIB))
+                size.setSuffix(" MiB")
+                size.setValue(self.manual[index])
+                size.setStyleSheet("QSpinBox {padding:7px;border:1px solid #637d9a;border-radius:9px}")
+                size.valueChanged.connect(lambda v,k=index: update(k,v))
+                line.addWidget(size)
+                self.content.addLayout(line)
+            else:
+                choices = {"": t("Виберіть розділ", "Select partition")}
+                for part in disk["partitions"]:
+                    if ((part.get("type") or "").lower() == (plan.EFI if index == 0 else plan.LINUX)
+                            and part["bytes"] >= minimum*plan.MIB):
+                        choices[part["path"]] = f'{part["path"]} · {gib(part["bytes"])} · {part.get("filesystem") or "—"}'
+                self.dropdown(title, choices, self.manual[mount], lambda v,k=mount: update(k,v))
+        feedback = self.text("", 14, True)
+        update()
+
     def layout_page(self):
         t = self.t
         disk = self.selected
         self.text(f'{disk["model"]}   ·   {disk["path"]}   ·   {gib(disk["bytes"])}', 16, True)
-        self.text(t("Ця схема замінює всі розділи диска. Збережіть важливі файли на іншому носії.",
+        existing = isinstance(self.manual, dict)
+        if self.index == LAYOUT:
+            self.dropdown(t("Спосіб встановлення", "Installation method"), {
+                "auto": t("Автоматично · стерти диск", "Automatic · erase disk"),
+                "sizes": t("Вручну · нова GPT, стерти диск", "Manual · new GPT, erase disk"),
+                "existing": t("Вручну · наявні розділи GPT", "Manual · existing GPT partitions")},
+                "existing" if existing else "sizes" if self.manual is not None else "auto", self.change_layout)
+        if existing:
+            self.text(t("Вибрані розділи буде відформатовано. Не вибирайте спільний EFI іншої ОС.",
+                        "Selected partitions will be formatted. Do not select another system’s shared EFI partition."), 15, True)
+        else:
+            self.text(t("Ця схема замінює всі розділи диска. Збережіть важливі файли на іншому носії.",
                     "This layout replaces all partitions on the disk. Back up important files elsewhere."), 15, True)
         if self.index == LAYOUT:
+            if self.manual is not None:
+                self.manual_page(disk)
+                return
             line = ui.box(h=True)
             caption = t("Шифрувати системний розділ", "Encrypt system partition")
             text = ui.label(caption, 14)
@@ -331,7 +410,9 @@ class Installer(Deployment, SetupPages, ui.Window):
         preview = self.result or plan.review(disk, self.disks, self.encrypted)
         for part in preview["partitions"]:
             size = gib(part["sizeMiB"] * plan.MIB)
-            if part["mount"] == "/":
+            if existing:
+                self.row(part["mount"], part["path"] + " · " + part["fs"] + " · " + size)
+            elif part["mount"] == "/":
                 self.root_size = size
                 self.root_fs = self.row("/", self.root_description())
             else:
@@ -344,10 +425,12 @@ class Installer(Deployment, SetupPages, ui.Window):
             self.row(t("Клавіатура","Keyboard"), " + ".join(settings["keyboard"]).upper())
             self.row(t("Адміністратор","Administrator"), user["fullName"] + " · " + user["username"])
             self.row(t("Назва комп’ютера","Computer name"), user["hostname"])
-            if self.live:
+            if user["autologin"]:
+                self.row(t("Автоматичний вхід","Automatic sign-in"), user["username"])
+            if self.live and not existing:
                 self.text(t("Перевірте диск. Після підтвердження всі його розділи буде стерто.",
                             "Check the disk. Confirmation will erase every partition on it."), 15, True)
-            else:
+            elif not self.live:
                 self.text(t("Копія містить ім’я, логін і назву комп’ютера. Пароль не копіюється.",
                             "The copy includes your name, username and computer name. It excludes the password."))
                 self.text(t("Диск повторно перевірено. План можна скопіювати як JSON. План не застосовується автоматично.",

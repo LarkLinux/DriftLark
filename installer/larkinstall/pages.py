@@ -20,6 +20,7 @@ class SetupPages:
         elif "America/New_York" in self.zones[self.country]:
             self.zone = "America/New_York"
         self.keyboard = "ua" if self.uk and "ua" in self.layouts else "us"
+        self.autologin = False
         self.identity = {"name": "", "login": "", "host": "driftlark"}
         self.fields = {}
         self.clock = QTimer(self)
@@ -28,7 +29,10 @@ class SetupPages:
 
     def dropdown(self, title, choices, value, change):
         self.text(title, 14, True)
-        box = QComboBox()
+        from PyQt6.QtWidgets import QListView, QStyledItemDelegate
+        box = ui.Dropdown()
+        box.setView(QListView())
+        box.setItemDelegate(QStyledItemDelegate(box))
         box.setAccessibleName(title)
         box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         box.setMinimumContentsLength(10)
@@ -50,10 +54,16 @@ class SetupPages:
         self.content.addWidget(box)
         return box
 
+    def choose_language(self, value):
+        self.locale = value
+        if self.uk != value.startswith("uk"):
+            self.uk = value.startswith("uk")
+            QTimer.singleShot(0,self.render)
+
     def region_page(self):
         t = self.t
         self.locale_box = self.dropdown(t("Мова системи", "System language"), prefs.LOCALES,
-                                        self.locale, lambda v: setattr(self, "locale", v))
+                                        self.locale, self.choose_language)
         countries = {}
         for code in self.zones:
             name = QLocale.territoryToString(QLocale.codeToTerritory(code)) if code != "UTC" else "UTC"
@@ -133,8 +143,8 @@ class SetupPages:
 
     def account_page(self):
         t = self.t
-        self.text(t("Користувач матиме права sudo. Введіть пароль для входу в систему.",
-                    "This account will have sudo access. Enter your sign-in password."), 14)
+        self.text(t("Пароль потрібен для sudo й розблокування. Його можна створити автоматично.",
+                    "Use a password for sudo and unlocking. You can generate one below."), 14)
         for key, caption in [("name",t("Повне ім’я","Full name")), ("login",t("Логін","Username")),
                              ("host",t("Назва комп’ютера","Computer name")), ("password",t("Пароль","Password")),
                              ("repeat",t("Повторіть пароль","Confirm password"))]:
@@ -155,9 +165,40 @@ class SetupPages:
             field.textChanged.connect(self.validate_account)
             line.addWidget(field, 3)
             self.fields[key] = field
+        automatic = ui.QCheckBox(t("Входити автоматично після запуску","Sign in automatically at startup"))
+        line = ui.box(h=True)
+        caption = ui.label(automatic.text(), 14)
+        caption.setWordWrap(True)
+        automatic.setAccessibleName(automatic.text())
+        automatic.setText("")
+        caption.setBuddy(automatic)
+        line.addWidget(caption, 1)
+        line.addWidget(automatic)
+        automatic.setChecked(self.autologin)
+        automatic.toggled.connect(lambda state: setattr(self,"autologin",state))
+        self.content.addLayout(line)
+        self.text(t("За автовходу кожен, хто запустить комп’ютер, отримає доступ до ваших файлів.",
+                    "With automatic sign-in, anyone who starts this computer can access your files."),13)
+        self.content.addWidget(ui.btn(t("Згенерувати пароль","Generate password"),self.generate_password))
         self.feedback = self.text("", 14, True)
         self.validate_account()
         self.fields["name"].setFocus()
+
+    def generate_password(self):
+        import secrets
+        t=self.t
+        secret=secrets.token_urlsafe(15)
+        dialog=ui.QMessageBox(self)
+        dialog.setWindowTitle(t("Пароль адміністратора","Administrator password"))
+        dialog.setText(t("Збережіть цей пароль для sudo й розблокування.","Save this password for sudo and unlocking."))
+        dialog.setInformativeText(secret)
+        dialog.setStandardButtons(ui.QMessageBox.StandardButton.Ok|ui.QMessageBox.StandardButton.Cancel)
+        dialog.setDefaultButton(ui.QMessageBox.StandardButton.Cancel)
+        if dialog.exec()==ui.QMessageBox.StandardButton.Ok:
+            for key in ("password","repeat"):
+                self.fields[key].setText(secret)
+        dialog.setInformativeText("")
+        dialog.deleteLater()
 
     def validate_account(self):
         t = self.t
@@ -168,7 +209,7 @@ class SetupPages:
             "reserved": t("Цей логін зайнятий. Виберіть інший.", "This username is taken. Choose another."),
             "host": t("Використовуйте малі латинські літери, цифри й дефіси між ними. До 63 знаків.",
                       "Use lowercase letters, digits and internal hyphens. Max 63 characters."),
-            "password": t("Пароль має містити щонайменше 8 символів.", "Use at least 8 characters."),
+            "password": t("Введіть або згенеруйте пароль.", "Enter or generate a password."),
             "repeat": t("Паролі не збігаються.", "Passwords do not match."),
         }
         error = prefs.account_error(*(self.fields[key].text() for key in
@@ -189,4 +230,4 @@ class SetupPages:
         return {"locale": self.locale, "territory": self.country, "timeZone": self.zone,
                 "keyboard": [self.keyboard] if self.keyboard == "us" else [self.keyboard, "us"],
                 "account": {"fullName": self.identity["name"].strip(), "username": self.identity["login"],
-                            "hostname": self.identity["host"], "sudo": True, "autologin": False}}
+                            "hostname": self.identity["host"], "sudo": True, "autologin": self.autologin}}

@@ -26,21 +26,38 @@ class Deployment:
             return
         t = self.t
         disk = self.selected
-        dialog = QDialog(self)
-        dialog.setWindowTitle(t("Стерти диск?", "Erase disk?"))
-        dialog.setMinimumWidth(360)
-        dialog.setMaximumWidth(480)
+        import style as ui
+        dialog = QDialog(self, Qt.WindowType.Dialog | Qt.WindowType.FramelessWindowHint)
+        dialog.setObjectName("diskConfirm")
+        dialog.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        base, ink = ("#edf5ff","#112542") if ui.light else ("#10213d","#f2f7ff")
+        dialog.setStyleSheet(f"""
+            QDialog#diskConfirm {{background-color:{base};border:1px solid #6987aa}}
+            QLabel {{color:{ink}}}
+            QLineEdit {{padding:8px 12px;border-radius:10px;border:1px solid #8199b7}}
+            QLineEdit:focus {{border-color:{ui.accent}}}
+            QPushButton#erase:enabled {{background:#a62741;color:white}}
+            QPushButton#erase:hover:enabled {{background:#bd304d}}
+        """)
+        existing = not self.result["replacesEntireDisk"]
+        dialog.setWindowTitle(t("Форматувати розділи?", "Format partitions?") if existing else t("Стерти диск?", "Erase disk?"))
+        dialog.setFixedWidth(min(476,self.width()-24))
         form = QVBoxLayout(dialog)
         form.setContentsMargins(22, 20, 22, 20)
-        form.setSpacing(12)
+        form.setSpacing(10)
+        form.addWidget(ui.label(dialog.windowTitle(),21,True))
         def note(text):
             label = QLabel(text)
             label.setTextFormat(Qt.TextFormat.PlainText)
             label.setWordWrap(True)
             form.addWidget(label)
-        note(t("Усі дані на цьому диску буде втрачено. Скасувати дію після початку запису неможливо.",
+        if existing:
+            note(t("Усі дані на цих розділах буде стерто.", "All data on these partitions will be erased."))
+            note("\n".join(f'{p["path"]} → {p["mount"]} · {p["fs"]}' for p in self.result["partitions"]))
+        else:
+            note(t("Усі дані на цьому диску буде втрачено. Скасувати дію після початку запису неможливо.",
                "All data on this disk will be lost. You cannot undo the operation once writing starts."))
-        note(f"{disk['model']}  ·  {disk['bytes']/2**30:.1f} GiB  ·  {disk.get('serialSuffix','')}")
+        note(f"{disk['model']}  ·  {disk['bytes']/2**30:.1f} GiB" + (f"  ·  {disk['serialSuffix']}" if disk.get('serialSuffix') else ''))
         keys = []
         if self.encrypted:
             note(t("Пароль LUKS2 потрібен під час кожного запуску. Введіть від 12 до 128 символів у розкладці US без пробілів.",
@@ -53,19 +70,21 @@ class Deployment:
                 edit.setMaxLength(128)
                 keys.append(edit)
                 form.addWidget(edit)
-        note(t("Для підтвердження введіть ", "To confirm, type ") + disk["path"])
+        phrase = ("FORMAT " if existing else "") + disk["path"]
+        note(t("Для підтвердження введіть ", "To confirm, type ") + phrase)
         erase = QLineEdit()
-        erase.setAccessibleName(disk["path"])
+        erase.setAccessibleName(phrase)
         form.addWidget(erase)
         buttons = QDialogButtonBox()
         cancel = buttons.addButton(t("Скасувати","Cancel"), QDialogButtonBox.ButtonRole.RejectRole)
         cancel.setDefault(True)
         confirm = buttons.addButton(t("Стерти й установити","Erase and install"), QDialogButtonBox.ButtonRole.AcceptRole)
+        confirm.setObjectName("erase")
         confirm.setAutoDefault(False)
         confirm.setEnabled(False)
         def ready():
             valid = not keys or (keys[0].text() == keys[1].text() and re.fullmatch(r"[!-~]{12,128}", keys[0].text()))
-            confirm.setEnabled(erase.text() == disk["path"] and bool(valid))
+            confirm.setEnabled(erase.text() == phrase and bool(valid))
         for edit in [erase, *keys]:
             edit.textChanged.connect(ready)
         buttons.accepted.connect(dialog.accept)
@@ -76,6 +95,8 @@ class Deployment:
             request = dict(disk=disk, erase=erase.text(), settings=self.settings_plan(),
                            password=self.secret[0], repeat=self.secret[1], encrypted=self.encrypted,
                            key=keys[0].text() if keys else "", keyRepeat=keys[1].text() if keys else "")
+            if self.manual is not None:
+                request["manual"] = self.manual
         for edit in keys:
             edit.clear()
         dialog.deleteLater()
@@ -83,6 +104,7 @@ class Deployment:
             return
         self.secret = None
         self.busy = self.writing = True
+        self.stage_log = []
         self.phase = "authorize"
         self.errors = ""
         self.render()
@@ -107,7 +129,18 @@ class Deployment:
             "boot": t("Встановлюємо завантажувач UEFI…", "Installing the UEFI bootloader…"),
             "verify": t("Готуємо initramfs і перевіряємо GRUB…", "Preparing initramfs and checking GRUB…"),
             "done": t("Готово", "Done")}
-        self.status_label.setText(phases.get(self.phase, "LarkInstall"))
+        if self.phase not in phases:
+            return
+        from PyQt6.QtCore import QTime
+        self.status_label.setText(phases[self.phase])
+        import motion
+        step=list(phases).index(self.phase)
+        self.bar.setProperty("targetStep",step)
+        motion.tween(self.bar,"phase",max(0,self.bar.value()),step*100,self.bar.setValue,"panel")
+        if not self.stage_log or self.stage_log[-1][0]!=self.phase:
+            self.stage_log.append((self.phase,QTime.currentTime().toString("HH:mm:ss")))
+        self.log_view.setPlainText("\n".join(f"{stamp}    {phases[key]}" for key,stamp in self.stage_log))
+        self.log_view.verticalScrollBar().setValue(self.log_view.verticalScrollBar().maximum())
 
     def diagnostics(self):
         self.errors = (self.errors + bytes(self.worker.readAllStandardError()).decode(errors="replace"))[-1600:]
@@ -132,15 +165,29 @@ class Deployment:
         for step in self.steps:
             step.setEnabled(False)
         self.next.setEnabled(not self.writing)
+        self.next.setVisible(not self.writing)
         self.next.setText(t("Закрити","Close"))
+        if self.writing:
+            self.steps[-1].setText("  7    "+t("Встановлення","Installing"))
         self.mode.setText(self.selected["path"])
         if self.writing:
             self.title.setText(t("Встановлення DriftLark", "Installing DriftLark"))
             self.status_label = self.text("", 17, True)
+            from PyQt6.QtWidgets import QPlainTextEdit
+            self.bar = QProgressBar()
+            self.bar.setRange(0,800)
+            self.bar.setTextVisible(False)
+            self.bar.setFixedHeight(9)
+            self.bar.setStyleSheet("QProgressBar{border:0;border-radius:4px;background:#344966}"
+                                   "QProgressBar::chunk{border-radius:4px;background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 #507aff,stop:1 #27e3ff)}")
+            self.content.addWidget(self.bar)
+            self.log_view = QPlainTextEdit()
+            self.log_view.setReadOnly(True)
+            self.log_view.setAccessibleName(t("Журнал встановлення","Installation log"))
+            self.log_view.setStyleSheet("background:#0c1930;color:#d4eeff;padding:10px;border:1px solid #4c6689;border-radius:12px")
+            self.log_view.setMinimumHeight(138)
+            self.content.addWidget(self.log_view)
             self.show_phase()
-            bar = QProgressBar()
-            bar.setRange(0,0)
-            self.content.addWidget(bar)
             self.text(t("Не вимикайте комп’ютер і не від’єднуйте носій.", "Keep the computer on and the installation media connected."))
         elif self.outcome:
             self.title.setText(t("DriftLark встановлено", "DriftLark installed"))

@@ -40,10 +40,10 @@ def stage(name):
 
 
 def validate(req):
-    check(set(req) == {"disk", "erase", "settings", "password", "repeat", "encrypted", "key", "keyRepeat"},
+    check(set(req) - {"manual"} == {"disk", "erase", "settings", "password", "repeat", "encrypted", "key", "keyRepeat"},
           "invalid_request")
     disk = req["disk"]
-    check(disk["path"] == req["erase"] and type(req["encrypted"]) is bool, "erase_confirmation")
+    check(type(req["encrypted"]) is bool, "erase_confirmation")
     for field in ("password", "repeat", "key", "keyRepeat"):
         check(type(req[field]) is str and len(req[field].encode()) <= 512, "invalid_secret")
     target.validate(req["settings"], req["password"], req["repeat"])
@@ -52,7 +52,13 @@ def validate(req):
         check(re.fullmatch(r"[!-~]{12,128}", key) and key == req["keyRepeat"], "invalid_disk_key")
     else:
         check(not key and not req["keyRepeat"], "unexpected_key")
-    return plan.review(disk, disks.inventory(), req["encrypted"])
+    manual = req.get("manual")
+    check("manual" not in req or manual is not None, "invalid_layout")
+    if isinstance(manual, dict):
+        check(req["erase"] == "FORMAT " + disk["path"], "partition_confirmation")
+    else:
+        check(req["erase"] == disk["path"], "erase_confirmation")
+    return plan.review(disk, disks.inventory(), req["encrypted"], manual)
 
 
 def preflight():
@@ -90,6 +96,22 @@ def script(layout, sector):
 def partition(req, layout):
     path = layout["target"]
     check(stat.S_ISBLK(os.lstat(path).st_mode), "not_block_device")
+    if not layout["replacesEntireDisk"]:
+        check(validate(req) == layout, "disk_changed_or_in_use")
+        parts = []
+        for spec in layout["partitions"]:
+            device = spec["path"]
+            info = os.lstat(device)
+            node = Path("/sys/class/block", Path(device).name).resolve(strict=True)
+            actual = f"{os.major(info.st_rdev)}:{os.minor(info.st_rdev)}"
+            check(stat.S_ISBLK(info.st_mode) and node.parent.name == Path(path).name
+                  and (node / "partition").exists() and (node / "dev").read_text().strip() == actual
+                  and int((node / "size").read_text()) * 512 == spec["sizeMiB"] * plan.MIB
+                  and not disks.has_holders(node.name)
+                  and not run("lsblk", "-no", "MOUNTPOINTS", device, capture=True), "unsafe_partition")
+            parts.append(device)
+        check(validate(req) == layout, "disk_changed_or_in_use")
+        return parts
     sector = int(run("blockdev", "--getss", path, capture=True))
     table = script(layout, sector)
     # Check identity and all mount points again after the user has authenticated.
@@ -120,6 +142,10 @@ def uuid(dev):
 def deploy(req, layout, root, cleanup):
     esp, boot, system = partition(req, layout)
     stage("format")
+    if not layout["replacesEntireDisk"]:
+        check(shutil.which("wipefs", path=ENV["PATH"]), "missing_wipefs")
+        for device in (esp, boot, system):
+            run("wipefs", "--lock=yes", "--all", device)
     run("mkfs.fat", "-F", "32", esp)
     run("mkfs.ext4", "-q", boot)
     crypttab = ""
