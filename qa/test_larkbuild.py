@@ -38,6 +38,10 @@ class Planning(unittest.TestCase):
             self.check_change('installer/'+source, 'installer rootfs iso')
         self.check_change('installer/disks.py', 'installer live rootfs iso')
 
+    def test_genie(self):
+        self.check_change('desktop/genie/genie.cpp', 'desktop rootfs iso')
+        self.check_change('desktop/defaults/usr/share/kwin/outline/driftlark/outline.qml', 'desktop rootfs iso')
+
     def test_desktop_selection(self):
         self.check_change('build/desktop-optional.list', 'rootfs iso')
         optional=set((ROOT/'build/desktop-optional.list').read_text().splitlines())
@@ -54,7 +58,7 @@ class Planning(unittest.TestCase):
         self.check_change('installer/patch-calamares.py', 'calamares rootfs iso')
 
     def test_utility(self):
-        self.check_change('system/larkfetch.py', 'utils rootfs iso')
+        self.check_change('packaging/fastfetch/driftlark.txt', 'fastfetch rootfs iso')
 
     def test_boot_checker(self):
         self.check_change('system/bootcheck.py', 'security initramfs rootfs iso')

@@ -21,12 +21,13 @@ SYSTEM = {
     'security': 'system/root/etc/driftlark/firewall.nft system/bootcheck.py system/larkramfs.py system/larkramfs-init-bottom system/repository.py system/larkpkg.py system/larkkernel.py system/larkresources.py system/larkdev.py system/larkagent.py system/larkcheckpoints.py release/apt/driftlark.pref.example system/maintenance.py system/updates.py system/kernel-guard.py system/root/usr/lib/systemd/system system/root/usr/lib/systemd/user packaging/security.postinst packaging/security.prerm packaging/security.postrm',
     'firmware': 'packaging/firmware.depends',
     'core': 'packaging/base.depends',
-    'utils': 'system/larkadmin.py system/diagnostics.py system/larkfetch.py',
+    'utils': 'system/larkadmin.py system/diagnostics.py',
 }
 ALL = {
     **SYSTEM,
+    'fastfetch': 'packaging/fastfetch',
     'projects': 'apps/projects CMakeLists.txt qa/installer-ui.cpp installer/ui/LanguageForm.h installer/ui/Shell.h',
-    'desktop': 'desktop/defaults apps/welcome/welcome.py packaging/desktop.depends',
+    'desktop': 'packaging/glass-assets.py desktop/defaults desktop/genie apps/welcome/welcome.py packaging/desktop.depends',
     'live': 'installer/disks.py build/0999-driftlark-name build/live-session.sh build/check-initramfs.sh build/live-session.desktop build/live-automount.conf',
     'installer': 'installer/profile installer/disks.py installer/larkinstall installer/larkinstall.sh installer/larkinstall.desktop installer/settings.conf installer/branding.desc installer/modules installer/launch.sh installer/finalize-target.sh installer/grub-install.sh installer/driftlark-install.desktop',
 }
@@ -82,7 +83,7 @@ def fingerprints(names, tools=None):
         omit = (SYSTEM['defaults'], 'system/root/etc/driftlark/firewall.nft') if name == 'base' else ()
         result[name] = key(common, recipe, version, epoch, snapshot,
                            sources('packaging/copyright ' + ALL[name], exclude=omit),
-                           tools.get('deb'), tools.get('native') if name == 'projects' else None)
+                           tools.get('deb'), tools.get('native') if name in ('projects','fastfetch','desktop') else None)
     return result
 
 

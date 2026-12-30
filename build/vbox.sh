@@ -52,8 +52,8 @@ if [[ $action == prepare ]]; then
     sudo apt-get -o APT::Update::Error-Mode=any update
     sudo apt-get --no-remove --no-install-recommends install \
         ca-certificates debian-archive-keyring git curl gnupg gpgv dirmngr python3 \
-        build-essential cmake qt6-base-dev dpkg-dev debhelper fakeroot bc bison flex \
-        libssl-dev libelf-dev libdw-dev libcap-dev libncurses-dev pkg-config pahole \
+        build-essential cmake qt6-base-dev kwin-dev qt6-declarative-dev libqt6opengl6-dev libkf6coreaddons-dev libkf6config-dev libkf6windowsystem-dev libepoxy-dev pkg-config dpkg-dev debhelper fakeroot bc bison flex \
+        libssl-dev libelf-dev libdw-dev libcap-dev libncurses-dev libyyjson-dev librsvg2-bin x11-apps pkg-config pahole \
         openssl cpio rsync xz-utils zstd kmod patch live-build debootstrap xorriso \
         squashfs-tools dosfstools mtools apt-utils grub-common initramfs-tools-core \
         nftables tmux pinentry-curses

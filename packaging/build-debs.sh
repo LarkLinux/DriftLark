@@ -47,8 +47,13 @@ package() {
         fi
         printf 'Description: %s\n' "$description"
     } > "$root/DEBIAN/control"
-    if [[ "$arch" == amd64 ]]; then
-        dpkg-shlibdeps -O "$root/usr/bin/driftlark-projects" |
+    if [[ "$arch" == amd64 && "$name" != driftlark-desktop ]]; then
+        local binary=driftlark-projects
+        if [[ $name == driftlark-fastfetch ]]; then
+            binary=fastfetch
+            printf 'Provides: fastfetch\nConflicts: fastfetch\nReplaces: fastfetch\n' >> "$root/DEBIAN/control"
+        fi
+        dpkg-shlibdeps -O "$root/usr/bin/$binary" |
             sed -n 's/^shlibs:Depends=/Depends: /p' >> "$root/DEBIAN/control"
         grep -q '^Depends: ' "$root/DEBIAN/control"
     fi
@@ -61,6 +66,13 @@ deps() {
 
 root_files="$repo/system/root"
 case "$3" in
+    fastfetch)
+        mkdir -p "$work/debian"
+        printf 'Source: driftlark\n\nPackage: driftlark-fastfetch\nArchitecture: amd64\n' > "$work/debian/control"
+        (cd "$work"
+         bash "$repo/packaging/fastfetch/build.sh" "$work/driftlark-fastfetch"
+         package driftlark-fastfetch amd64 '' 'Fastfetch with native DriftLark logo detection')
+        ;;
     projects)
         cmake -S "$repo" -B "$work/cmake" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
         cmake --build "$work/cmake" --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
@@ -169,8 +181,8 @@ case "$3" in
         ;;
     utils)
         utils="$work/driftlark-utils"
+        install -d "$utils/usr/bin"
         install -Dm755 "$repo/system/diagnostics.py" "$utils/usr/lib/driftlark/diagnostics"
-        install -Dm755 "$repo/system/larkfetch.py" "$utils/usr/bin/larkfetch"
         ln -s ../lib/driftlark/diagnostics "$utils/usr/bin/driftlark-diagnostics"
         ln -s driftlark-diagnostics "$utils/usr/bin/larkdoctor"
         install -Dm755 "$repo/system/larkadmin.py" "$utils/usr/lib/driftlark/larkadmin"
@@ -183,10 +195,12 @@ case "$3" in
         ;;
     desktop)
         cp -a "$repo/desktop/defaults/." "$work/driftlark-desktop/"
+        python3 -B "$repo/packaging/glass-assets.py" "$work/driftlark-desktop"
         chmod 0755 "$work/driftlark-desktop/usr/bin/larkfiles" "$work/driftlark-desktop/usr/bin/larksettings" "$work/driftlark-desktop/usr/bin/larkterminal"
         install -Dm644 "$repo/desktop/defaults/usr/share/driftlark/glass/wing.png" "$work/driftlark-desktop/usr/share/wallpapers/Driftlark/contents/images/1672x941.png"
         install -Dm755 "$repo/apps/welcome/welcome.py" "$work/driftlark-desktop/usr/bin/driftlark-welcome"
-        package driftlark-desktop all "$(deps desktop)" 'Driftlark Wayland integration and desktop applications'
+        bash "$repo/desktop/genie/build.sh" "$work/driftlark-desktop/usr/lib/x86_64-linux-gnu/qt6/plugins/kwin/effects/plugins/larkgenie.so"
+        package driftlark-desktop amd64 "$(deps desktop)" 'Driftlark Wayland integration and desktop applications'
         ;;
     live)
         install -Dm755 "$repo/installer/disks.py" "$work/driftlark-live/usr/bin/driftlark-installer-disks"
@@ -195,7 +209,7 @@ case "$3" in
         install -Dm755 "$repo/build/check-initramfs.sh" "$work/driftlark-live/usr/lib/driftlark/check-live-initramfs"
         install -Dm644 "$repo/build/live-session.desktop" "$work/driftlark-live/etc/xdg/autostart/driftlark-live.desktop"
         install -Dm644 "$repo/build/live-automount.conf" "$work/driftlark-live/etc/xdg/kded_device_automounterrc"
-        package driftlark-live all 'driftlark-desktop, live-boot, live-boot-initramfs-tools, live-config, live-config-systemd' 'Driftlark live boot integration'
+        package driftlark-live all 'driftlark-desktop, xdg-user-dirs, live-boot, live-boot-initramfs-tools, live-config, live-config-systemd' 'Driftlark live boot integration'
         ;;
     installer)
         installer="$work/driftlark-installer"

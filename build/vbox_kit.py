@@ -12,7 +12,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 PARTS = ("LICENSE", "LICENSES", "LICENSING.md", "BRAND.md",
          "CMakeLists.txt", "apps/projects", "apps/welcome/welcome.py", "artwork",
-         "build", "ci", "desktop/defaults", "installer", "kernel", "packaging",
+         "build", "ci", "desktop/defaults", "desktop/genie", "installer", "kernel", "packaging",
          "qa", "release", "system", "docs/virtualbox.md", "docs/local-repo.md")
 ARCHIVE = "driftlark-input.tar"
 
@@ -92,7 +92,7 @@ def check_debs(directory):
         fields = subprocess.check_output(["dpkg-deb", "--showformat=${Package}\\t${Version}\\t${Architecture}",
                                           "--show", str(deb)], text=True).strip().split("\t")
         name, version, arch = fields
-        native = name in ("calamares", "driftlark-projects")
+        native = name in ("calamares", "driftlark-projects", "driftlark-fastfetch", "driftlark-desktop")
         if name not in expected or arch != ("amd64" if native else "all"):
             raise ValueError(f"unexpected or duplicate input {deb.name}")
         expected.remove(name)

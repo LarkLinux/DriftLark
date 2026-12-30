@@ -43,7 +43,7 @@ flock 8
         git -C "$repo" status --porcelain
     fi
     dpkg-query -W -f='${binary:Package}\t${Version}\n' live-build debootstrap debian-archive-keyring \
-        xorriso dpkg-dev cmake qt6-base-dev g++
+        xorriso dpkg-dev cmake qt6-base-dev kwin-dev qt6-declarative-dev libqt6opengl6-dev libkf6coreaddons-dev libkf6config-dev libkf6windowsystem-dev libepoxy-dev pkg-config g++
 } > "$work/build-info.txt"
 # A dedicated builder may prepare the complete package set as a normal user.
 # Validate a private copy before allowing live-build to install anything.
@@ -158,7 +158,7 @@ compose_live() {
             cmp config/archives/driftlark-optional.build "$pin"
             unlink "$pin"
         fi
-        for tool in bin/larkfiles bin/larksettings bin/larkterminal bin/larkinstall lib/driftlark/larkinstall-apply lib/x86_64-linux-gnu/libexec/kscreenlocker_greet; do
+        for tool in bin/larkfiles bin/larksettings bin/larkterminal bin/fastfetch bin/larkinstall lib/driftlark/larkinstall-apply lib/x86_64-linux-gnu/libexec/kscreenlocker_greet; do
             [[ -x "$work/chroot/usr/$tool" ]] || { echo "Missing desktop executable: $tool" >&2; exit 1; }
         done
         # Check both fresh and restored roots before publishing either one.
@@ -190,7 +190,11 @@ compose_live() {
         if [[ "$stage" == rootfs ]]; then
             exit 0
         fi
-        lb installer
+        # The installer stage requires a bootstrap cache even with
+        # --debian-installer none; restored Live roots do not carry one.
+        if [[ -d cache/bootstrap ]]; then
+            lb installer
+        fi
         lb binary
         lb source
     ) 2>&1 | tee live-build.log

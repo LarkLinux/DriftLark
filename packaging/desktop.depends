@@ -1,13 +1,17 @@
 driftlark-base
 driftlark-projects
+driftlark-fastfetch
 sddm
 plymouth
 desktop-base
 sddm-theme-breeze
+breeze-cursor-theme
+kf6-breeze-icon-theme
 breeze-gtk-theme
 kde-style-breeze
 plasma-integration
 plasma-desktop
+plasma-desktop-data
 plasma-workspace
 kwin-wayland
 xwayland
@@ -49,7 +53,8 @@ gwenview
 vlc
 kde-spectacle
 kate
-konsole
+python3-xlib
+xdg-user-dirs
 git
 openssh-client
 flatpak
@@ -65,3 +70,4 @@ brightnessctl
 rfkill
 bluez
 network-manager
+libkwin6

@@ -52,7 +52,7 @@ class BuilderTests(unittest.TestCase):
                 (root / (name + ".deb")).touch()
             def query(args, **kwargs):
                 name = Path(args[-1]).stem
-                arch = "amd64" if name in ("calamares", "driftlark-projects") else "all"
+                arch = "amd64" if name in ("calamares", "driftlark-projects", "driftlark-fastfetch", "driftlark-desktop") else "all"
                 return "\t".join([name, records[name], arch])
             with patch.object(kit.subprocess, "check_output", query):
                 kit.check_debs(root)

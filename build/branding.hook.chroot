@@ -37,12 +37,18 @@ EOF
             print "  pulse[i].SetPosition(cx-dot.GetWidth()/2+(i-2)*16, cy+size+caption.GetHeight()+16, -1);"
             print "}"
             print "phase = 0;"
+            print "lark_start = NULL;"
             next
         }
         /^fun update_glow_anim *\(/ {
             anim = 1
             print "fun update_glow_anim () {"
             print "  visible = (global.status == \"normal\");"
+            print "  if (global.progress_time > 0) {"
+            print "    if (global.lark_start == NULL) global.lark_start = global.progress_time;"
+            print "    elapsed = global.progress_time - global.lark_start;"
+            print "    if (elapsed >= 0 && elapsed < 0.35) visible = visible * (0.35 + 0.65 * elapsed / 0.35);"
+            print "  }"
             print "  global.wordmark.SetOpacity(visible);"
             print "  global.glow_sprite.SetOpacity(visible);"
             print "  global.phase += 0.085;"
@@ -64,4 +70,19 @@ test "$(/usr/sbin/plymouth-set-default-theme)" = driftlark
 test -s /usr/share/sddm/themes/driftlark/Main.qml
 test -s /usr/share/sddm/themes/breeze/Main.qml
 test -s /usr/share/driftlark/access/Frame.qml
+# Plasma cannot see the XWayland shell struts in every session.
+# Reserve at least the menu bar height without adding it twice.
+contents=/usr/share/plasma/plasmoids/org.kde.plasma.folder/contents
+folder=$contents/ui/main.qml
+if [ -f "$folder" ]; then
+    # Set the default only. Preserve the user's own Folder View size.
+    sed -i '/<entry name="iconSize"/,/<\/entry>/s|<default>3</default>|<default>1</default>|' "$contents/config/main.xml"
+    sed -i 's/topMargin: (isContainment && root.availableScreenRect) ? root.availableScreenRect.y : 0/topMargin: isContainment ? Math.max(42, root.availableScreenRect ? root.availableScreenRect.y : 0) : 0/' "$folder"
+    grep -q 'topMargin: isContainment ? Math.max(42,' "$folder" || echo 'Plasma folder geometry has changed' >&2
+fi
+test -s /usr/share/plasma/shells/org.kde.plasma.desktop/contents/lockscreen/LockScreenUi.qml
+test -s /usr/share/plasma/look-and-feel/org.driftlark.desktop/contents/logout/Logout.qml
+test -s /usr/share/icons/DriftLark/index.theme
+test -s /usr/share/icons/DriftLarkCursor/cursors/left_ptr
+fastfetch --list-logos | grep -i driftlark >/dev/null
 grep -qx Current=driftlark /etc/sddm.conf.d/70-driftlark.conf
