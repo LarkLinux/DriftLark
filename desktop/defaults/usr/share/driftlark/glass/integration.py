@@ -1,4 +1,5 @@
 """Session routing for the launchers, desktop portals and browser downloads."""
+from larklocale import tr_text
 import os
 from pathlib import Path
 from PyQt6.QtCore import QUrl
@@ -17,7 +18,7 @@ def show_files(view,locations,method="ShowFolders"):
             continue
         url=QUrl(location)
         if not url.isLocalFile() and not os.path.isabs(location):
-            view.status.setText("Поддерживаются локальные пути и подключённые тома")
+            view.status.setText(tr_text('Only local paths and mounted drives are supported'))
             continue
         source=Path(url.toLocalFile() if url.isLocalFile() else location)
         if not source.is_absolute():
@@ -25,7 +26,7 @@ def show_files(view,locations,method="ShowFolders"):
         select=method!="ShowFolders" or not source.is_dir()
         folder=source.parent if select else source
         if not folder.is_dir():
-            view.status.setText("Папка недоступна")
+            view.status.setText(tr_text('Folder unavailable'))
             continue
         if select and source.name.startswith("."):
             view.hidden=True
@@ -52,15 +53,29 @@ def register(shell):
                     for name in ("ShowFolders","ShowItems","ShowItemProperties"))
     node=Gio.DBusNodeInfo.new_for_xml(f"""<node>
       <interface name="{MANAGER}">{methods}</interface>
-      <interface name="{SERVICE}"><method name="DockState"><arg type="s" direction="in"/></method><method name="Settings"><arg type="s" direction="in"/></method></interface>
+      <interface name="{SERVICE}"><method name="TakeAction"><arg type="s" direction="out"/></method><method name="Shortcut"><arg type="s" direction="in"/></method><method name="DockState"><arg type="s" direction="in"/></method><method name="Settings"><arg type="s" direction="in"/></method></interface>
     </node>""")
     def dispatch(conn,sender,path,interface,method,parameters,invocation):
         try:
-            if method=="DockState":
+            if method in ("DockState","Shortcut","TakeAction"):
                 if sender!=shell.kwin_owner:
                     invocation.return_dbus_error("org.driftlark.Error","Invalid window manager")
                     return
-                shell.window_state(parameters.unpack()[0])
+                if method=="TakeAction":
+                    uid=shell.pending_actions.pop(0) if shell.pending_actions else ""
+                    invocation.return_value(GLib.Variant("(s)",(uid,)))
+                    return
+                value=parameters.unpack()[0]
+                if method=="DockState":
+                    shell.window_state(value)
+                elif value in ("settings","files"):
+                    shell.show(value)
+                elif value=="newSpace":
+                    shell.new_space()
+                elif value=="closeSpace":
+                    shell.close_space()
+                elif value in ("controls","notices","spaces","launcher"):
+                    shell.toggle(value)
             elif method=="Settings":
                 shell.show("settings")
                 page=parameters.unpack()[0]
@@ -74,6 +89,21 @@ def register(shell):
         except Exception as error:
             invocation.return_dbus_error("org.driftlark.Error",str(error))
     handles=[]
+    def progress(bus,sender,path,iface,name,args):
+        from activity import match
+        if args.get_type_string()!="(sa{sv})":
+            return
+        uri,values=args.unpack()
+        key=match([uri.rsplit("/",1)[-1]])
+        button=shell.dock_buttons.get(key)
+        if button is None:
+            return
+        if values.get("progress-visible") is False:
+            button.set_progress(None)
+        elif isinstance(values.get("progress"),(int,float)) and 0<=values["progress"]<=1:
+            button.set_progress(float(values["progress"]))
+    handles.append(connection.signal_subscribe(None,"com.canonical.Unity.LauncherEntry","Update",
+                   None,None,Gio.DBusSignalFlags.NONE,progress))
     for name,path,interface in [(SERVICE,PATH,node.interfaces[1]),(MANAGER,"/org/freedesktop/FileManager1",node.interfaces[0])]:
         handles.append(connection.register_object(path,interface,dispatch,None,None))
         handles.append(Gio.bus_own_name_on_connection(connection,name,Gio.BusNameOwnerFlags.NONE,None,None))

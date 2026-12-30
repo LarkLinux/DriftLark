@@ -11,14 +11,15 @@ from style import QApplication, DockButton, QIcon
 
 
 def run():
-    with tempfile.TemporaryDirectory() as work, patch.dict('os.environ', PATH=work):
+    with tempfile.TemporaryDirectory() as work, patch.dict('os.environ', PATH=work), patch('main.pref') as prefs:
+        prefs.value.return_value=[]
         assert available_pins()==[0,7,8]
         vlc=Path(work)/'vlc'
         vlc.touch(mode=0o755)
         assert available_pins()==[0,3,7,8]
         vlc.unlink()
         assert 3 not in available_pins()
-    assert match(['org.kde.konsole.desktop'])=='terminal'
+    assert match(['org.driftlark.Terminal.desktop'])=='terminal'
     assert match(['firefox-esr'])=='web'
     assert match(['nonexistent']) is None
     assert track_title({'xesam:url':'file:///home/test/My%20audio.wav'},'vlc')=='My audio'

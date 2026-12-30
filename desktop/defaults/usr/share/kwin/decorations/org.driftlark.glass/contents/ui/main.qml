@@ -28,15 +28,18 @@ Decoration {
         anchors.fill: parent
         color: "transparent"
         border.width: decoration.client.maximized ? 0 : 1
-        border.color: "#7285a4c0"
+        border.color: decoration.client.active ? "#a491d3ec" : "#517089a2"
+        Behavior on border.color { ColorAnimation { duration: 125 } }
     }
     Rectangle {
         id: title
         width: parent.width
         height: frame.barHeight
+        property color tint: options.titleBarColor
+        Behavior on tint { ColorAnimation { duration: 125 } }
         gradient: Gradient {
-            GradientStop { position: 0; color: Qt.lighter(options.titleBarColor, 1.22) }
-            GradientStop { position: 1; color: options.titleBarColor }
+            GradientStop { position: 0; color: Qt.lighter(title.tint, 1.22) }
+            GradientStop { position: 1; color: title.tint }
         }
         Row {
             id: leftGroup

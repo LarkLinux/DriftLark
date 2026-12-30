@@ -1,4 +1,5 @@
 """Session integration. Read and update real desktop state over the user's D-Bus."""
+from larklocale import tr_text
 import time
 from gi.repository import Gio,GLib
 from style import *
@@ -36,7 +37,7 @@ def launch(app):
     try:
         app.launch([],None)
     except GLib.Error as e:
-        QMessageBox.warning(None,'Приложения',str(e))
+        QMessageBox.warning(None,tr_text('Applications'),str(e))
 
 def players():
     return [s for s in bus.interface().registeredServiceNames().value() if s.startswith('org.mpris.MediaPlayer2.')]
@@ -66,7 +67,7 @@ class Inbox:
         self.conn.register_object(self.path,self.node.interfaces[0],self.message,None,None)
         self.handle=Gio.bus_own_name_on_connection(self.conn,self.service,Gio.BusNameOwnerFlags.NONE,self.acquired,self.lost)
         self.mounts=Gio.VolumeMonitor.get()
-        self.mounts.connect('mount-added',lambda _,m:self.add('Накопитель подключён',m.get_name(),'drive-removable-media'))
+        self.mounts.connect('mount-added',lambda _,m:self.add(tr_text('Drive connected'),m.get_name(),'drive-removable-media'))
         watch=self.node_xml()
         self.watcher=Gio.DBusNodeInfo.new_for_xml(watch)
         self.conn.register_object('/NotificationWatcher',self.watcher.interfaces[0],self.mirrored,None,None)
@@ -99,7 +100,7 @@ class Inbox:
             return
         try:
             if enabled and self.cookie is None:
-                args=GLib.Variant('(ssa{sv})',('driftlark-glass','Фокус',{}))
+                args=GLib.Variant('(ssa{sv})',('driftlark-glass',tr_text('Focus'),{}))
                 result=self.conn.call_sync(self.service,self.path,self.service,'Inhibit',args,None,Gio.DBusCallFlags.NONE,1500,None)
                 self.cookie=result.unpack()[0]
             elif not enabled and self.cookie is not None:
@@ -108,7 +109,7 @@ class Inbox:
         except GLib.Error:
             print('Plasma focus unavailable')
     def test_delivery(self):
-        args=GLib.Variant('(susssasa{sv}i)',('Driftlark Dev',0,'folder','Проверка уведомлений','Канал связи с рабочим столом работает.',[],{},3000))
+        args=GLib.Variant('(susssasa{sv}i)',('Driftlark Dev',0,'folder',tr_text('Test notification'),tr_text('Desktop notifications are working.'),[],{},3000))
         self.conn.call(self.service,self.path,self.service,'Notify',args,None,Gio.DBusCallFlags.NONE,3000,None,None)
 
     def message(self,conn,sender,path,iface,method,params,inv):
@@ -190,7 +191,7 @@ def workspaces():
         return [],None
 
 def add_space(position):
-    args=GLib.Variant('(us)',(position,'Рабочий стол '+str(position+1)))
+    args=GLib.Variant('(us)',(position,tr_text('Desktop ')+str(position+1)))
     Gio.bus_get_sync(Gio.BusType.SESSION,None).call(
         'org.kde.KWin','/VirtualDesktopManager','org.kde.KWin.VirtualDesktopManager',
         'createDesktop',args,None,Gio.DBusCallFlags.NONE,1200,None,None)
@@ -198,3 +199,10 @@ def add_space(position):
 def set_space(uid):
     args=GLib.Variant('(ssv)',('org.kde.KWin.VirtualDesktopManager','current',GLib.Variant('s',uid)))
     Gio.bus_get_sync(Gio.BusType.SESSION,None).call('org.kde.KWin','/VirtualDesktopManager','org.freedesktop.DBus.Properties','Set',args,None,Gio.DBusCallFlags.NONE,1200,None,None)
+
+def remove_space(uid):
+    ids,_=workspaces()
+    if uid in ids and len(ids)>1:
+        Gio.bus_get_sync(Gio.BusType.SESSION,None).call(
+            'org.kde.KWin','/VirtualDesktopManager','org.kde.KWin.VirtualDesktopManager',
+            'removeDesktop',GLib.Variant('(s)',(uid,)),None,Gio.DBusCallFlags.NONE,1200,None,None)

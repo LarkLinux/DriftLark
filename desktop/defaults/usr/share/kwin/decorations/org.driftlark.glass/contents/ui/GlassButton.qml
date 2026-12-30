@@ -38,7 +38,7 @@ DecorationButton {
         text: control.mark
         font.pixelSize: 15
         font.bold: true
-        visible: !control.traffic || (control.enabled && control.hovered)
+        visible: !control.traffic
         color: control.traffic ? "#211c25" : options.fontColor
     }
 }

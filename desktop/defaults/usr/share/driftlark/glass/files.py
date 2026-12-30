@@ -1,7 +1,8 @@
 """Home and directory browser using actual XDG paths and native file operations."""
+from larklocale import tr_text
 import shutil
 import fileops
-from PyQt6.QtWidgets import QAbstractItemView, QTabBar
+from PyQt6.QtWidgets import QAbstractItemView, QTabBar, QProgressBar, QStyledItemDelegate, QStyle, QStyleOptionViewItem
 from PyQt6.QtCore import QMimeDatabase
 from PyQt6.QtWidgets import QListWidget,QListWidgetItem,QListView
 from PyQt6.QtCore import QFileSystemWatcher,QStandardPaths,QMimeData
@@ -14,22 +15,207 @@ from art import icon
 
 home=Path.home()
 dirs={}
-for key,caption in [('Documents','Документы'),('Download','Загрузки'),('Pictures','Изображения'),('Music','Музыка'),('Movies','Видео'),('Desktop','Рабочий стол'),('PublicShare','Общедоступные'),('Templates','Шаблоны')]:
+for key,caption in [('Documents',tr_text('Documents')),('Download',tr_text('Downloads')),('Pictures',tr_text('Pictures')),('Music',tr_text('Music')),('Movies',tr_text('Videos')),('Desktop',tr_text('Desktop')),('PublicShare',tr_text('Public')),('Templates',tr_text('Templates'))]:
     if not hasattr(QStandardPaths.StandardLocation,key+'Location'):
         continue
     dest=QStandardPaths.writableLocation(getattr(QStandardPaths.StandardLocation,key+'Location'))
     if dest and Path(dest)!=home:
         dirs[Path(dest)]=caption
 
+class DirectoryTabs(QTabBar):
+    def __init__(self):
+        super().__init__()
+        self.indicator=None
+        self.currentChanged.connect(self.follow)
+
+    def follow(self,index):
+        if index<0 or not self.isVisible():
+            motion.cancel(self,"tab")
+            self.indicator=None
+            return
+        def position(rect):
+            self.indicator=rect
+            self.update()
+        end=self.tabRect(index)
+        motion.tween(self,"tab",self.indicator or end,end,position,"toggle")
+
+    def paintEvent(self,event):
+        super().paintEvent(event)
+        if self.currentIndex()<0:
+            return
+        if "tab" not in getattr(self,"_tracks",{}):
+            self.indicator=self.tabRect(self.currentIndex())
+        rect=self.indicator or self.tabRect(self.currentIndex())
+        painter=QPainter(self)
+        painter.fillRect(rect.x()+9,rect.bottom()-2,max(1,rect.width()-18),2,
+                         QColor(pref.value("accent","#21dcff")))
+
+
+class SelectionDelegate(QStyledItemDelegate):
+    """Animate changed visible rows without creating one widget per file."""
+    def __init__(self, view):
+        super().__init__(view)
+        self.view=view
+        self.levels={}
+        view.selectionModel().selectionChanged.connect(self.transition)
+        view.model().modelAboutToBeReset.connect(self.reset_levels)
+
+    def reset_levels(self):
+        motion.cancel(self,"selection")
+        self.levels.clear()
+
+    def transition(self, selected, deselected):
+        if not self.view.isVisible() or not motion.duration("toggle"):
+            self.reset_levels()
+            return
+        rows=set(self.levels)
+        for group in (selected,deselected):
+            for span in group:
+                if span.height()>128:
+                    self.reset_levels()
+                    return
+                rows.update(range(span.top(),span.bottom()+1))
+        motion.cancel(self,"selection")
+        model=self.view.model()
+        viewport=self.view.viewport()
+        changes={}
+        for row in rows:
+            index=model.index(row,0)
+            if index.isValid() and self.view.visualRect(index).intersects(viewport.rect()):
+                end=float(self.view.selectionModel().isSelected(index))
+                changes[row]=(self.levels.get(row,1.-end),end)
+        self.levels.clear()
+        if not changes:
+            return
+        def draw(t):
+            self.levels={row:a+(b-a)*t for row,(a,b) in changes.items()}
+            viewport.update()
+        motion.tween(self,"selection",0.,1.,draw,"toggle",self.reset_levels)
+
+    def paint(self,painter,option,index):
+        if index.row() in self.view.moving and not self.view.drawing_moves:
+            return
+        selected=bool(option.state & QStyle.StateFlag.State_Selected)
+        level=self.levels.get(index.row(),float(selected))
+        if level:
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            tint=QColor(pref.value("accent","#21dcff"))
+            tint.setAlpha(round(78*level))
+            painter.setBrush(tint)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.drawRoundedRect(option.rect.adjusted(1,1,-1,-1),10,10)
+            painter.restore()
+        super().paint(painter,option,index)
+
+
+def order_key(path,order):
+    name=path.name.casefold()
+    try:
+        if order=="mtime":
+            value=-path.lstat().st_mtime_ns
+        elif order=="size":
+            value=-path.lstat().st_size
+        else:
+            value=path.suffix.casefold() if order=="type" else name
+    except OSError:
+        value=0
+    return not path.is_dir(),value,name,path.name
+
+
+class Entry(QListWidgetItem):
+    def __lt__(self,other):
+        return self.rank<other.rank
+
+
 class DirectoryList(QListWidget):
     """Export file URLs and accept copies. Never delete an external drag source."""
     def __init__(self,view):
         super().__init__()
         self.view=view
+        self.moving={}
+        self.drawing_moves=False
+        self.setItemDelegate(SelectionDelegate(self))
+        self.model().modelAboutToBeReset.connect(self.stop_sort)
+        self.verticalScrollBar().valueChanged.connect(self.stop_sort)
+        self.horizontalScrollBar().valueChanged.connect(self.stop_sort)
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDefaultDropAction(Qt.DropAction.CopyAction)
         self.setDragDropMode(QAbstractItemView.DragDropMode.DragDrop)
+
+    def stop_sort(self):
+        motion.cancel(self,"sort")
+        self.moving.clear()
+        self.viewport().update()
+
+    def move_frame(self,t):
+        self.phase=t
+        self.viewport().update()
+
+    def position_at(self,row):
+        start,end=self.moving[row]
+        return start+(end-start)*self.phase
+
+    def reorder(self,order):
+        animate=self.isVisible() and self.count()<=1500 and motion.duration("resize")
+        origins={}
+        clip=self.viewport().rect()
+        for i in range(self.count()):
+            item=self.item(i)
+            item.rank=order_key(Path(item.toolTip()),order)
+            if animate and not item.isHidden():
+                rect=self.visualItemRect(item)
+                if rect.intersects(clip) or i in self.moving:
+                    origins[item.toolTip()]=self.position_at(i) if i in self.moving else rect.topLeft()
+        self.stop_sort()
+        self.itemDelegate().reset_levels()
+        self.sortItems()
+        self.doItemsLayout()
+        if not origins:
+            return
+        for i in range(self.count()):
+            item=self.item(i)
+            if item.isHidden():
+                continue
+            rect=self.visualItemRect(item)
+            end=rect.topLeft()
+            start=origins.get(item.toolTip())
+            if start is None and rect.intersects(clip):
+                start=end+QPoint(0, min(32,rect.height()))
+            if start is not None and start!=end and rect.intersects(clip):
+                self.moving[i]=(start,end)
+        if self.moving:
+            motion.tween(self,"sort",0.,1.,self.move_frame,"resize",self.stop_sort,
+                         QEasingCurve.Type.InOutCubic)
+
+    def paintEvent(self,event):
+        super().paintEvent(event)
+        if not self.moving:
+            return
+        painter=QPainter(self.viewport())
+        self.drawing_moves=True
+        try:
+            for row in self.moving:
+                index=self.model().index(row,0)
+                option=QStyleOptionViewItem()
+                self.initViewItemOption(option)
+                option.rect=self.visualRect(index)
+                option.rect.moveTopLeft(self.position_at(row))
+                if self.selectionModel().isSelected(index):
+                    option.state|=QStyle.StateFlag.State_Selected
+                self.itemDelegate().paint(painter,option,index)
+        finally:
+            self.drawing_moves=False
+            painter.end()
+
+    def resizeEvent(self,event):
+        self.stop_sort()
+        super().resizeEvent(event)
+
+    def mousePressEvent(self,event):
+        self.stop_sort()
+        super().mousePressEvent(event)
 
     def startDrag(self,actions):
         if self.view.in_trash:
@@ -39,6 +225,10 @@ class DirectoryList(QListWidget):
         data.setUrls([QUrl.fromLocalFile(i.toolTip()) for i in self.view.selected()])
         drag=QDrag(self)
         drag.setMimeData(data)
+        if self.currentItem():
+            image=self.currentItem().icon().pixmap(48,48)
+            drag.setPixmap(image)
+            drag.setHotSpot(image.rect().center())
         drag.exec(Qt.DropAction.CopyAction)
         drag.deleteLater()
 
@@ -68,7 +258,7 @@ class DirectoryList(QListWidget):
 
 class Files(Window):
     def __init__(self):
-        super().__init__('Файлы',icon('files'))
+        super().__init__(tr_text('Files'),icon('files'))
         self.setAcceptDrops(True)
         self.folder=home
         self.history=[]
@@ -78,7 +268,8 @@ class Files(Window):
         self.in_trash=False
         self.recent_mode=False
         self.cut_urls=[]
-        self.tabs=QTabBar()
+        self.closed_tabs=[]
+        self.tabs=DirectoryTabs()
         self.tabs.setExpanding(False)
         self.tabs.setUsesScrollButtons(True)
         self.tabs.setElideMode(Qt.TextElideMode.ElideMiddle)
@@ -93,23 +284,23 @@ class Files(Window):
         self.hidden=pref.value('files/hidden',False,type=bool)
         self.provider=QFileIconProvider()
         self.links={}
-        for path,text,sym in [(home,'Домашняя','user-home'),*[(p,dirs[p],'folder') for p in dirs if p.exists() and p.name not in ('Public','Templates')]]:
+        for path,text,sym in [(home,tr_text('Home'),'user-home'),*[(p,dirs[p],'folder') for p in dirs if p.exists() and p.name not in ('Public','Templates')]]:
             self.links[path]=self.link(text,sym,lambda p=path:self.open(p))
             self.links[path].setCheckable(True)
-        self.link('Недавние','document-open-recent',self.recent)
-        self.link('Корзина','user-trash',self.show_trash)
+        self.link(tr_text('Recent'),'document-open-recent',self.recent)
+        self.link(tr_text('Trash'),'user-trash',self.show_trash)
         self.nav.addStretch()
-        self.drive=self.link('Накопители','drive-harddisk',self.volumes)
-        self.back=btn('',lambda:self.go(-1),'Назад','back',18)
-        self.forward=btn('',lambda:self.go(1),'Вперёд','forward',18)
+        self.drive=self.link(tr_text('Storage'),'drive-harddisk',self.volumes)
+        self.back=btn('',lambda:self.go(-1),tr_text('Back'),'back',18)
+        self.forward=btn('',lambda:self.go(1),tr_text('Forward'),'forward',18)
         self.address=QLineEdit()
-        self.address.setAccessibleName('Путь к папке')
+        self.address.setAccessibleName(tr_text('Folder path'))
         self.address.returnPressed.connect(self.navigate)
-        self.mode=btn('',self.switch,'Список или плитки','list',18)
-        for b in [self.back,self.forward,btn('',lambda:self.open(self.folder.parent),'На уровень выше','up',18),self.address,self.mode]:
+        self.mode=btn('',self.switch,tr_text('List or grid'),'list',18)
+        for b in [self.back,self.forward,btn('',lambda:self.open(self.folder.parent),tr_text('Go up'),'up',18),self.address,self.mode]:
             self.tools.addWidget(b)
-        self.tools.addWidget(btn('',lambda:self.new_tab(self.folder),'Новая вкладка','new-tab',18))
-        self.tools.addWidget(btn('',self.actions,'Действия','more',18))
+        self.tools.addWidget(btn('',lambda:self.new_tab(self.folder),tr_text('New tab'),'new-tab',18))
+        self.tools.addWidget(btn('',self.actions,tr_text('Actions'),'more',18))
         self.body.addWidget(self.tabs)
         sub=box(h=True)
         self.heading=label('',19,True)
@@ -117,21 +308,21 @@ class Files(Window):
         sub.addWidget(self.heading)
         sub.addStretch()
         self.query=QLineEdit()
-        self.query.setPlaceholderText('Поиск в папке')
+        self.query.setPlaceholderText(tr_text('Search folder'))
         self.query.setMaximumWidth(185)
         self.query.setClearButtonEnabled(True)
         self.query.textChanged.connect(self.filter)
-        self.query.setToolTip('Enter — искать также во вложенных папках')
+        self.query.setToolTip(tr_text('Press Enter to include subfolders'))
         self.query.returnPressed.connect(self.search_tree)
         self.searching=False
         sub.addWidget(self.query)
-        sub.addWidget(btn('Папка',self.mkdir,'Новая папка','folder-add',18))
+        sub.addWidget(btn(tr_text('Folder'),self.mkdir,tr_text('New folder'),'folder-add',18))
         self.heading.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
         sub.setStretch(0,3)
         self.body.addLayout(sub)
         self.items=DirectoryList(self)
         self.items.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
-        self.items.setStyleSheet('QListWidget{border:0;outline:0} QListWidget::item{padding:4px;border-radius:10px} QListWidget::item:selected{background:rgba(66,169,255,80)} QListWidget::item:hover{background:rgba(102,171,239,50)}')
+        self.items.setStyleSheet('QListWidget{border:0;outline:0} QListWidget::item{padding:4px;border-radius:10px} QListWidget::item:selected{background:transparent} QListWidget::item:hover{background:rgba(102,171,239,50)}')
         self.items.setResizeMode(QListView.ResizeMode.Adjust)
         self.items.setTextElideMode(Qt.TextElideMode.ElideMiddle)
         self.items.setWordWrap(False)
@@ -150,12 +341,17 @@ class Files(Window):
         self.status.setWordWrap(True)
         self.status.setMaximumHeight(44)
         self.status.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Preferred)
+        self.progress=QProgressBar()
+        self.progress.setTextVisible(False)
+        self.progress.setFixedHeight(5)
+        self.progress.hide()
+        self.body.addWidget(self.progress)
         self.body.addWidget(self.status)
         self.watch=QFileSystemWatcher(self)
         self.watch.directoryChanged.connect(self.changed)
         for key,fn in [('Ctrl+L',lambda:(self.address.setFocus(),self.address.selectAll())),('Alt+Right',lambda:self.go(1)),('Alt+Up',lambda:self.open(self.folder.parent)),('Ctrl+F',self.query.setFocus),('Alt+Left',lambda:self.go(-1)),('Ctrl+H',self.dotfiles),('Ctrl+Shift+N',self.mkdir),('Ctrl+N',self.new_file),('F5',self.reload),('F2',self.rename),('Ctrl+C',self.copy),('Ctrl+X',lambda:self.copy(True)),('Ctrl+V',self.paste),
                        ('Delete',self.trash_selection),('Alt+Return',self.properties),
-                       ('Ctrl+T',lambda:self.new_tab(self.folder)),('Ctrl+Shift+W',lambda:self.close_tab(self.tabs.currentIndex())),
+                       ('Ctrl+T',lambda:self.new_tab(self.folder)),('Ctrl+Shift+T',self.restore_tab),('Ctrl+Shift+W',lambda:self.close_tab(self.tabs.currentIndex())),
                        ('Ctrl+Tab',lambda:self.tabs.setCurrentIndex((self.tabs.currentIndex()+1)%self.tabs.count()))]:
             QShortcut(QKeySequence(key),self,activated=fn)
         for shortcut in self.findChildren(QShortcut):
@@ -176,7 +372,7 @@ class Files(Window):
             path=Path(value).expanduser()
             self.open(self.folder/path)
         except (RuntimeError,OSError,ValueError):
-            self.status.setText('Проверьте путь к папке')
+            self.status.setText(tr_text('Check the folder path'))
     def changed(self,path):
         if self.isVisible() and path==str(self.folder):
             self.reload()
@@ -187,7 +383,9 @@ class Files(Window):
         self.grid=not self.grid
         pref.setValue('files/grid',self.grid)
         self.layout_items()
+        motion.reveal(self.items.viewport())
     def layout_items(self):
+        self.items.stop_sort()
         import art,style
         name='list' if self.grid else 'grid'
         self.mode.setProperty('symbol',name)
@@ -196,7 +394,12 @@ class Files(Window):
         self.items.setMovement(QListView.Movement.Static)
         self.items.setDragEnabled(True)
         self.items.setAcceptDrops(True)
-        self.items.setIconSize(QSize(86,86) if self.grid else QSize(24,24))
+        size=QSize(86,86) if self.grid else QSize(24,24)
+        if self.items.isVisible() and self.items.count()<300:
+            motion.tween(self.items,"icons",self.items.iconSize(),size,self.items.setIconSize,"page")
+        else:
+            motion.cancel(self.items,"icons")
+            self.items.setIconSize(size)
         self.items.setGridSize(QSize(164,128) if self.grid else QSize())
     def dotfiles(self):
         self.hidden=not self.hidden
@@ -211,7 +414,7 @@ class Files(Window):
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
             return
         if not path.is_dir():
-            self.status.setText('Папка недоступна')
+            self.status.setText(tr_text('Folder unavailable'))
             return
         self.in_trash=False
         self.folder=path.absolute()
@@ -231,6 +434,7 @@ class Files(Window):
         self.watch.addPath(str(self.folder))
         self.query.clear()
         self.reload()
+        motion.reveal(self.items.viewport())
     def new_tab(self,path):
         self.tabs.blockSignals(True)
         idx=self.tabs.addTab('')
@@ -246,8 +450,19 @@ class Files(Window):
             self.history,self.index=self.tabs.tabData(index)
             self.open(self.history[self.index],False)
 
+    def restore_tab(self):
+        while self.closed_tabs:
+            folder=self.closed_tabs.pop()
+            if folder.is_dir():
+                self.new_tab(folder)
+                return
+
     def close_tab(self,index):
-        if self.tabs.count()>1:
+        if self.tabs.count()>1 and 0<=index<self.tabs.count():
+            state=self.tabs.tabData(index)
+            if state:
+                history,pos=state
+                self.closed_tabs=(self.closed_tabs+[history[pos]])[-12:]
             self.tabs.removeTab(index)
             self.tabs.setVisible(self.tabs.count()>1)
 
@@ -277,12 +492,26 @@ class Files(Window):
 
     def run_job(self,task,callback=None):
         if self.job:
-            self.status.setText('Дождитесь окончания операции')
+            self.status.setText(tr_text('Wait for the current operation to finish'))
             return
-        self.status.setText('Выполняется…')
+        self.status.setText(tr_text('Working…'))
         job=self.job=fileops.Job(self,task)
+        bar=self.progress
+        bar.setRange(0,0)
+        bar.reset()
+        bar.setVisible(bool(motion.duration("toggle")))
+        def progress(level):
+            if self.job is not job:
+                return
+            bar.setRange(0,1000)
+            bar.show()
+            motion.tween(bar,"transfer",max(0,bar.value()),level,bar.setValue,"hover")
+        job.progress.connect(progress)
         def complete(result,error):
+            motion.cancel(bar,"transfer")
+            bar.hide()
             self.job=None
+            motion.reveal(self.status)
             if error:
                 self.status.setText(error)
                 self.status.setToolTip(error)
@@ -304,7 +533,7 @@ class Files(Window):
             data.setData('application/x-kde-cutselection',b'1' if cut else b'0')
             self.cut_urls=urls if cut else []
             QApplication.clipboard().setMimeData(data)
-            self.status.setText(f'Выбрано: {len(urls)}')
+            self.status.setText((tr_text('Selected: ') + f'{len(urls)}'))
 
     def paste(self):
         data=QApplication.clipboard().mimeData()
@@ -312,7 +541,7 @@ class Files(Window):
             return
         urls=data.urls()
         if not all(u.isLocalFile() for u in urls):
-            self.status.setText('Сначала подключите сетевую папку')
+            self.status.setText(tr_text('Connect the network folder first'))
             return
         sources=[Path(u.toLocalFile()) for u in urls]
         move=urls==self.cut_urls and bytes(data.data('application/x-kde-cutselection'))==b'1'
@@ -331,14 +560,14 @@ class Files(Window):
 
     def show_trash(self):
         if self.job:
-            self.status.setText('Дождитесь окончания операции')
+            self.status.setText(tr_text('Wait for the current operation to finish'))
             return
         self.searching=False
         self.in_trash=True
         self.recent_mode=False
         self.items.clear()
         self.address.setText('trash:///')
-        self.heading.setText('Корзина')
+        self.heading.setText(tr_text('Trash'))
         self.query.clear()
         for b in self.links.values():
             b.setChecked(False)
@@ -352,7 +581,7 @@ class Files(Window):
                 item.setToolTip(row[2])
                 self.items.addItem(item)
             self.filter(self.query.text())
-            self.status.setText(f'Объектов: {len(rows)}')
+            self.status.setText((tr_text('Items: ') + f'{len(rows)}'))
         self.run_job(fileops.trash_entries,populate)
 
     def restore_selection(self):
@@ -364,7 +593,7 @@ class Files(Window):
         if self.in_trash or self.address.hasFocus() or self.query.hasFocus():
             return
         paths=[i.toolTip() for i in self.selected()]
-        if paths and Sheet.confirm_trash(self,paths[0] if len(paths)==1 else f'Объектов: {len(paths)}'):
+        if paths and Sheet.confirm_trash(self,paths[0] if len(paths)==1 else (tr_text('Items: ') + f'{len(paths)}')):
             self.run_job(lambda:fileops.discard(paths))
 
     def properties(self):
@@ -374,11 +603,11 @@ class Files(Window):
         try:
             st=path.lstat()
             details=[str(path),QMimeDatabase().mimeTypeForFile(str(path)).name(),
-                     f'{st.st_size:,} байт', oct(st.st_mode & 0o7777)]
+                     (f'{st.st_size:,}' + tr_text(' bytes')), oct(st.st_mode & 0o7777)]
             if path.is_symlink():
                 details.append(os.readlink(path))
             dialog=QMessageBox(self)
-            dialog.setWindowTitle('Свойства')
+            dialog.setWindowTitle(tr_text('Properties'))
             dialog.setTextFormat(Qt.TextFormat.PlainText)
             dialog.setText(chr(10).join(details))
             dialog.exec()
@@ -390,7 +619,7 @@ class Files(Window):
         from gi.repository import Gio,GLib
         monitor=Gio.VolumeMonitor.get()
         menu=QMenu(self)
-        menu.addAction('Файловая система',lambda:self.open(Path('/')))
+        menu.addAction(tr_text('File system'),lambda:self.open(Path('/')))
         def complete(device,result,*_):
             try:
                 device.mount_finish(result)
@@ -398,18 +627,18 @@ class Files(Window):
                 if mount and mount.get_root().get_path():
                     self.open(Path(mount.get_root().get_path()))
                 else:
-                    self.status.setText('Нет локального пути для тома')
+                    self.status.setText(tr_text('No local path for this drive'))
             except GLib.Error as error:
                 self.status.setText(error.message)
         def unmounted(mount,result,*_):
             try:
                 mount.unmount_with_operation_finish(result)
-                self.status.setText('Том отключён')
+                self.status.setText(tr_text('Drive disconnected'))
             except GLib.Error as error:
                 self.status.setText(error.message)
         def detach(mount,folder):
             if self.job:
-                self.status.setText('Дождитесь окончания операции')
+                self.status.setText(tr_text('Wait for the current operation to finish'))
                 return
             if self.folder.is_relative_to(folder):
                 self.open(home)
@@ -420,39 +649,42 @@ class Files(Window):
                 name=mount.get_name().replace('&','&&')
                 menu.addAction(name,lambda checked=False,d=Path(path):self.open(d))
                 if mount.can_unmount():
-                    menu.addAction('Отключить · '+name,lambda checked=False,m=mount,d=Path(path):detach(m,d))
+                    menu.addAction(tr_text('Unmount · ')+name,lambda checked=False,m=mount,d=Path(path):detach(m,d))
         for volume in monitor.get_volumes():
             if not volume.get_mount() and volume.can_mount():
-                menu.addAction('Подключить · '+volume.get_name().replace('&','&&'),
+                menu.addAction(tr_text('Mount · ')+volume.get_name().replace('&','&&'),
                                lambda checked=False,v=volume:v.mount(Gio.MountMountFlags.NONE,None,None,complete))
         menu.exec(self.drive.mapToGlobal(self.drive.rect().bottomLeft()))
         menu.deleteLater()
 
     def bookmarks(self,menu):
-        places=menu.addMenu('Избранное')
+        places=menu.addMenu(tr_text('Favorites'))
         saved=pref.value('fileBookmarks',[],type=list)
         folder=str(self.folder)
         if folder in saved:
-            places.addAction('Убрать из избранного',lambda:pref.setValue('fileBookmarks',[p for p in saved if p!=folder]))
+            places.addAction(tr_text('Remove from favorites'),lambda:pref.setValue('fileBookmarks',[p for p in saved if p!=folder]))
         elif not self.in_trash and not self.recent_mode:
-            places.addAction('Добавить текущую папку',lambda:pref.setValue('fileBookmarks',saved+[folder]))
+            places.addAction(tr_text('Add current folder'),lambda:pref.setValue('fileBookmarks',saved+[folder]))
         for path in saved:
             places.addAction(path.replace('&','&&'),lambda checked=False,d=path:self.open(Path(d)))
 
     def sort_by(self,key):
         self.order=key
         pref.setValue('files/order',key)
-        self.reload()
+        if self.searching or self.recent_mode or self.in_trash:
+            self.reload()
+        else:
+            self.items.reorder(key)
 
     def permissions(self,path):
         import stat
         try:
             before=path.lstat()
             if not (stat.S_ISREG(before.st_mode) or stat.S_ISDIR(before.st_mode)) or before.st_uid!=os.getuid():
-                self.status.setText('Можно менять права только для своих файлов и папок')
+                self.status.setText(tr_text('You can only change permissions for your own files and folders'))
                 return
             dialog=QDialog(self)
-            dialog.setWindowTitle('Права доступа')
+            dialog.setWindowTitle(tr_text('Permissions'))
             dialog.setStyleSheet('QDialog {background:#162443;color:#eef7ff} QCheckBox {color:#eef7ff}')
             layout=box(dialog,m=18,g=14)
             title=label(path.name,16,True)
@@ -462,9 +694,9 @@ class Files(Window):
             grid=QGridLayout()
             layout.addLayout(grid)
             controls=[]
-            for row,who in enumerate(('Владелец','Группа','Остальные')):
+            for row,who in enumerate((tr_text('Owner'),tr_text('Group'),tr_text('Others'))):
                 grid.addWidget(label(who),row,0)
-                for col,name in enumerate(('Чтение','Запись','Вход' if path.is_dir() else 'Запуск')):
+                for col,name in enumerate((tr_text('Read'),tr_text('Write'),tr_text('Enter') if path.is_dir() else tr_text('Execute'))):
                     mask=1 << (8-3*row-col)
                     check=QCheckBox(name)
                     check.setChecked(bool(before.st_mode & mask))
@@ -480,7 +712,7 @@ class Files(Window):
                 fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
                 try:
                     if not os.path.samestat(before,os.fstat(fd)):
-                        raise ValueError('Файл изменился')
+                        raise ValueError(tr_text('File changed'))
                     os.fchmod(fd,(before.st_mode & 0o1000) | sum(m for c,m in controls if c.isChecked()))
                 finally:
                     os.close(fd)
@@ -498,30 +730,30 @@ class Files(Window):
                 self.status.setText(error.message)
         apps=Gio.AppInfo.get_all_for_type(mime)
         if apps:
-            submenu=menu.addMenu('Открыть с помощью')
+            submenu=menu.addMenu(tr_text('Open with'))
             for app in apps:
                 submenu.addAction(app.get_display_name().replace('&','&&'),lambda checked=False,a=app:launch(a))
 
     def actions(self):
         menu=QMenu(self)
         if not self.in_trash and not self.recent_mode:
-            menu.addAction('Новый файл',self.new_file)
-        menu.addAction('Новая вкладка',lambda:self.new_tab(self.folder))
-        menu.addAction('Скрытые файлы',self.dotfiles).setCheckable(True)
+            menu.addAction(tr_text('New file'),self.new_file)
+        menu.addAction(tr_text('New tab'),lambda:self.new_tab(self.folder))
+        menu.addAction(tr_text('Hidden files'),self.dotfiles).setCheckable(True)
         menu.actions()[-1].setChecked(self.hidden)
-        menu.addAction('Обновить',self.reload)
+        menu.addAction(tr_text('Refresh'),self.reload)
         self.bookmarks(menu)
         if not self.in_trash and not self.recent_mode:
-            sorting=menu.addMenu('Сортировка')
-            for key,title in [('name','Имя'),('mtime','Сначала новые'),('size','Сначала крупные'),('type','Тип')]:
+            sorting=menu.addMenu(tr_text('Sort by'))
+            for key,title in [('name',tr_text('Name')),('mtime',tr_text('Newest first')),('size',tr_text('Largest first')),('type',tr_text('Type'))]:
                 act=sorting.addAction(title,lambda checked=False,k=key:self.sort_by(k))
                 act.setCheckable(True)
                 act.setChecked(self.order==key)
         if self.in_trash:
-            menu.addAction('Восстановить',self.restore_selection)
+            menu.addAction(tr_text('Restore'),self.restore_selection)
         else:
-            menu.addAction('Вставить',self.paste)
-            menu.addAction('Открыть терминал',lambda:spawn('larkterminal','--workdir',str(self.folder)))
+            menu.addAction(tr_text('Paste'),self.paste)
+            menu.addAction(tr_text('Open terminal'),lambda:spawn('larkterminal','--workdir',str(self.folder)))
         menu.exec(self.address.mapToGlobal(self.address.rect().bottomRight()))
         menu.deleteLater()
 
@@ -531,8 +763,8 @@ class Files(Window):
                 return icon('files')
             pm=icon('files').pixmap(96,96)
             from art import symbol
-            mark={'Документы':'documents','Загрузки':'downloads','Изображения':'pictures',
-                  'Видео':'videos','Музыка':'music-note','Рабочий стол':'computer'}.get(dirs[p])
+            mark={tr_text('Documents'):'documents',tr_text('Downloads'):'downloads',tr_text('Pictures'):'pictures',
+                  tr_text('Videos'):'videos',tr_text('Music'):'music-note',tr_text('Desktop'):'computer'}.get(dirs[p])
             if not mark:
                 return icon('files')
             painter=QPainter(pm)
@@ -556,28 +788,16 @@ class Files(Window):
             self.open(home)
             return
         self.address.setText(str(self.folder))
-        self.heading.setText('Домашняя' if self.folder==home else dirs.get(self.folder,self.folder.name or '/'))
+        self.heading.setText(tr_text('Home') if self.folder==home else dirs.get(self.folder,self.folder.name or '/'))
         for p,b in self.links.items():
             b.setChecked(p==self.folder)
         self.items.clear()
         try:
-            def sort_key(p):
-                key=p.name.casefold()
-                try:
-                    if self.order=='mtime':
-                        key=-p.lstat().st_mtime_ns
-                    elif self.order=='size':
-                        key=-p.lstat().st_size
-                    elif self.order=='type':
-                        key=p.suffix.casefold()
-                except OSError:
-                    key=0 if self.order in ('mtime','size') else ''
-                return not p.is_dir(),key,p.name.casefold()
             paths=[] if self.recent_mode else sorted((p for p in self.folder.iterdir()
-                    if self.hidden or not p.name.startswith('.')),key=sort_key)
+                    if self.hidden or not p.name.startswith('.')),key=lambda path:order_key(path,self.order))
             if self.recent_mode:
                 paths=self.recent_paths()
-                self.heading.setText('Недавние файлы')
+                self.heading.setText(tr_text('Recent files'))
                 self.address.clear()
             for p in paths:
                 try:
@@ -586,14 +806,17 @@ class Files(Window):
                     ic=icon("text-x-generic")
                 if ic.isNull():
                     ic=icon('text-x-generic')
-                it=QListWidgetItem(ic,dirs.get(p,p.name))
+                it=Entry(ic,dirs.get(p,p.name))
                 it.setToolTip(str(p))
                 self.items.addItem(it)
-            self.status.setText(f'Объектов: {len(paths)}     ·     Свободно {shutil.disk_usage(self.folder).free/2**30:.1f} ГБ')
+            disks = live_disks() if self.folder.stat().st_dev == Path('/').stat().st_dev else None
+            detail = ('   ·   '.join(disks) or tr_text('No writable disks') if disks is not None else
+                      tr_text('     ·     Free ') + f'{shutil.disk_usage(self.folder).free / 2 ** 30:.1f}' + tr_text(' GB'))
+            self.status.setText(tr_text('Items: ') + str(len(paths)) + '   ' + detail)
             self.filter(self.query.text())
         except OSError as e:
             self.items.hide()
-            self.empty.setText('Не удалось открыть папку')
+            self.empty.setText(tr_text('Could not open folder'))
             self.empty.show()
             self.status.setText(str(e))
     def search_tree(self):
@@ -613,10 +836,11 @@ class Files(Window):
                 item.setToolTip(str(path))
                 self.items.addItem(item)
             self.filter(text)
-            self.status.setText('Первые 500 результатов' if len(paths)==500 else f'Найдено: {len(paths)}')
+            self.status.setText(tr_text('First 500 results') if len(paths)==500 else (tr_text('Found: ') + f'{len(paths)}'))
         self.run_job(lambda:fileops.search(folder,text,hidden),results)
 
     def filter(self,text):
+        self.items.stop_sort()
         if self.searching and text.casefold()!=self.result_query:
             self.searching=False
             self.reload()
@@ -629,37 +853,40 @@ class Files(Window):
                 it.setSelected(False)
             matches+=int(not it.isHidden())
         self.items.setVisible(bool(matches))
-        self.empty.setText('Ничего не найдено' if text else 'Здесь пока пусто')
+        self.empty.setText(tr_text('No results') if text else tr_text('This folder is empty'))
+        appearing=not matches and self.empty.isHidden()
         self.empty.setVisible(not matches)
+        if appearing:
+            motion.reveal(self.empty)
     def context(self,pos):
         menu=QMenu(self)
         it=self.items.itemAt(pos)
         if self.in_trash:
             if it and not it.isSelected():
                 self.items.setCurrentItem(it)
-            menu.addAction('Восстановить',self.restore_selection)
+            menu.addAction(tr_text('Restore'),self.restore_selection)
         else:
             if it:
                 if not it.isSelected():
                     self.items.setCurrentItem(it)
                 path=Path(it.toolTip())
-                menu.addAction('Открыть',lambda:self.open(path))
+                menu.addAction(tr_text('Open'),lambda:self.open(path))
                 if path.is_dir():
-                    menu.addAction('В новой вкладке',lambda:self.new_tab(path))
+                    menu.addAction(tr_text('Open in new tab'),lambda:self.new_tab(path))
                 elif path.is_file():
                     self.open_with(menu,path)
-                menu.addAction('Переименовать',self.rename)
-                menu.addAction('Копировать',self.copy)
-                menu.addAction('Вырезать',lambda:self.copy(True))
-                menu.addAction('Копировать путь',lambda:QApplication.clipboard().setText(str(path)))
-                menu.addAction('Свойства',self.properties)
+                menu.addAction(tr_text('Rename'),self.rename)
+                menu.addAction(tr_text('Copy'),self.copy)
+                menu.addAction(tr_text('Cut'),lambda:self.copy(True))
+                menu.addAction(tr_text('Copy path'),lambda:QApplication.clipboard().setText(str(path)))
+                menu.addAction(tr_text('Properties'),self.properties)
                 if os.name=='posix' and not path.is_symlink():
-                    menu.addAction('Права доступа',lambda:self.permissions(path))
-                menu.addAction('В корзину',self.trash_selection)
-            menu.addAction('Вставить',self.paste)
-            menu.addAction('Новая папка',self.mkdir)
+                    menu.addAction(tr_text('Permissions'),lambda:self.permissions(path))
+                menu.addAction(tr_text('Move to Trash'),self.trash_selection)
+            menu.addAction(tr_text('Paste'),self.paste)
+            menu.addAction(tr_text('New folder'),self.mkdir)
             if not self.recent_mode:
-                menu.addAction('Новый файл',self.new_file)
+                menu.addAction(tr_text('New file'),self.new_file)
         menu.exec(self.items.viewport().mapToGlobal(pos))
         menu.deleteLater()
 
@@ -689,7 +916,7 @@ class Files(Window):
         try:
             path.touch(exist_ok=False)
         except FileExistsError:
-            self.status.setText('Такое имя уже занято')
+            self.status.setText(tr_text('Name already taken'))
             return
         except OSError as error:
             self.status.setText(str(error))
@@ -721,7 +948,7 @@ class Files(Window):
         try:
             if old:
                 if os.path.lexists(new):
-                    self.status.setText('Такое имя уже занято')
+                    self.status.setText(tr_text('Name already taken'))
                     return
                 old.rename(new)
             else:

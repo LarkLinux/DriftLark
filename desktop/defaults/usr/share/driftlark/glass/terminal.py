@@ -1,6 +1,8 @@
 #!/usr/bin/python3
 """LarkTerminal — GTK/VTE frontend for the DriftLark desktop."""
+from larklocale import tr_text
 import argparse
+import configparser
 import os
 from pathlib import Path
 import pwd
@@ -31,6 +33,28 @@ scrollbar slider {background:#516683;}
 """
 
 
+def terminal_css():
+    config=configparser.ConfigParser(interpolation=None)
+    try:
+        config.read(Path(GLib.get_user_config_dir())/"Driftlark"/"Glass.conf")
+        prefs=config["General"] if config.has_section("General") else {}
+        enabled=(Gtk.Settings.get_default().get_property("gtk-enable-animations")
+                 and prefs.get("animations","true")!="false"
+                 and prefs.get("reduced")!="true" and prefs.get("profile")!="Performance")
+        speed=max(50,min(200,int(prefs.get("speed","100"))))
+    except (configparser.Error,ValueError,OSError):
+        enabled=False
+    duration=round(12000/speed) if enabled else 0
+    return CSS+("""
+headerbar button, tab, tab button, scrollbar slider {
+    transition: background-color %dms ease-out, color %dms ease-out, box-shadow %dms ease-out;
+}
+headerbar button:active, tab button:active {background-color:rgba(90,211,255,.3);}
+tab:hover:not(:checked) {background-color:#182f4e;color:#daeefe;}
+scrollbar slider:hover {background-color:#719fc9;}
+""" % (duration,duration,duration)).encode()
+
+
 def color(value):
     result=Gdk.RGBA()
     result.parse(value)
@@ -45,7 +69,7 @@ class Terminal(Gtk.Window):
         self.set_icon_name('utilities-terminal')
         self.get_style_context().add_class('lark')
         css=Gtk.CssProvider()
-        css.load_from_data(CSS)
+        css.load_from_data(terminal_css())
         Gtk.StyleContext.add_provider_for_screen(self.get_screen(),css,600)
         self.tabs=Gtk.Notebook(scrollable=True,show_border=False)
         self.tabs.connect('switch-page',lambda _,page,i:GLib.idle_add(self.focus_tab))
@@ -54,8 +78,8 @@ class Terminal(Gtk.Window):
         self.set_titlebar(bar)
         lights=Gtk.Box()
         bar.pack_start(lights)
-        for tip,ink,action in [('Закрити','#ff7471',self.close),('Згорнути','#ffcb58',self.iconify),
-                               ('Розгорнути', '#50da99',self.toggle_size)]:
+        for tip,ink,action in [(tr_text('Close'),'#ff7471',self.close),(tr_text('Minimize'),'#ffcb58',self.iconify),
+                               (tr_text('Maximize'), '#50da99',self.toggle_size)]:
             b=Gtk.Button()
             b.set_name('traffic')
             dot=Gtk.Label()
@@ -65,9 +89,9 @@ class Terminal(Gtk.Window):
             b.get_accessible().set_name(tip)
             b.connect('clicked',lambda _,fn=action:fn())
             lights.add(b)
-        for icon,tip,fn in [('list-add-symbolic','Нова вкладка  Ctrl+Shift+T',self.new),
-                            ('edit-paste-symbolic','Вставити  Ctrl+Shift+V',self.paste),
-                            ('edit-copy-symbolic','Копіювати  Ctrl+Shift+C',self.copy)]:
+        for icon,tip,fn in [('list-add-symbolic',tr_text('New tab  Ctrl+Shift+T'),self.new),
+                            ('edit-paste-symbolic',tr_text('Paste  Ctrl+Shift+V'),self.paste),
+                            ('edit-copy-symbolic',tr_text('Copy  Ctrl+Shift+C'),self.copy)]:
             bar.pack_end(self.button(icon,tip,fn))
         self.connect('key-press-event',self.key)
         self.connect('delete-event',lambda *_:not self.confirm(list(self.tabs)))
@@ -146,7 +170,7 @@ class Terminal(Gtk.Window):
         tab=Gtk.Box(spacing=6)
         title=Gtk.Label(label=Path(folder).name or '/',ellipsize=Pango.EllipsizeMode.END,width_chars=16,max_width_chars=24)
         tab.add(title)
-        tab.add(self.button('window-close-symbolic','Закрити вкладку',lambda:self.close_tab(page)))
+        tab.add(self.button('window-close-symbolic',tr_text('Close tab'),lambda:self.close_tab(page)))
         tab.show_all()
         page.show_all()
         self.tabs.append_page(page,tab)
@@ -165,8 +189,8 @@ class Terminal(Gtk.Window):
             if widget is None or self.tabs.page_num(page)<0:
                 return
             if error:
-                title.set_text('Помилка запуску')
-                term.feed(('Не вдалося запустити процес.\r\n').encode())
+                title.set_text(tr_text('Launch failed'))
+                term.feed((tr_text('Could not start the process.\n\n')).encode())
                 print(error,file=sys.stderr)
             else:
                 page.pid=pid
@@ -174,7 +198,7 @@ class Terminal(Gtk.Window):
             page.pid=0
             if hold:
                 code=os.waitstatus_to_exitcode(status)
-                widget.feed(f'\r\nПроцес завершено. Код {code}\r\n'.encode())
+                widget.feed((tr_text('\n\nProcess exited with code ') + f'{code}' + '\r\n').encode())
                 widget.set_input_enabled(False)
             else:
                 self.close_tab(page)
@@ -193,8 +217,8 @@ class Terminal(Gtk.Window):
             except (OSError,AttributeError):
                 pass
             dlg=Gtk.MessageDialog(transient_for=self,modal=True,message_type=Gtk.MessageType.WARNING,
-                text='Закрити термінал і перервати активний процес?')
-            dlg.add_buttons('Скасувати',Gtk.ResponseType.CANCEL,'Закрити',Gtk.ResponseType.OK)
+                text=tr_text('Close the terminal and stop the running process?'))
+            dlg.add_buttons(tr_text('Cancel'),Gtk.ResponseType.CANCEL,tr_text('Close'),Gtk.ResponseType.OK)
             dlg.set_default_response(Gtk.ResponseType.CANCEL)
             answer=dlg.run()
             dlg.destroy()

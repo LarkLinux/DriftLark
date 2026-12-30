@@ -9,7 +9,7 @@ PATH='/org/mpris/MediaPlayer2'
 ALIASES={
     'org.driftlark.terminal':'terminal','larkterminal':'terminal',
     'firefox':'web','firefox-esr':'web','org.mozilla.firefox':'web',
-    'kate':'notes','org.kde.kate':'notes','org.kde.konsole':'terminal','konsole':'terminal',
+    'kate':'notes','org.kde.kate':'notes',
     'gwenview':'gallery','org.kde.gwenview':'gallery','vlc':'music','org.videolan.vlc':'music',
 }
 
@@ -37,6 +37,11 @@ def watch_kwin(shell):
     conn=Gio.bus_get_sync(Gio.BusType.SESSION,None)
     def ready(bus,name,owner):
         shell.kwin_owner=owner
+        from PyQt6.QtWidgets import QApplication
+        if QApplication.platformName()=='xcb':
+            from panels import request_all_desktops
+            for panel in shell.panels:
+                request_all_desktops(int(panel.winId()))
         def run(path,method,args=None):
             iface='org.kde.kwin.Scripting' if path=='/Scripting' else 'org.kde.kwin.Script'
             return conn.call_sync(owner,path,iface,method,args,None,Gio.DBusCallFlags.NONE,1500,None)
@@ -52,6 +57,7 @@ def watch_kwin(shell):
             print('KWin dock integration:',error)
     def gone(*args):
         shell.kwin_owner=None
+        shell.pending_actions.clear()
         shell.window_state('[[],[]]')
     return Gio.bus_watch_name_on_connection(conn,'org.kde.KWin',Gio.BusNameWatcherFlags.NONE,ready,gone)
 

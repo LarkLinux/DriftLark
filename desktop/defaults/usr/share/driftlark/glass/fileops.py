@@ -1,4 +1,5 @@
 """LarkFiles worker operations. Never merge folders or overwrite a destination."""
+from larklocale import tr_text
 import os
 from pathlib import Path
 import shutil
@@ -26,19 +27,22 @@ def destination(source, folder):
     if not source.name or not folder.is_dir():
         raise ValueError(str(source))
     if os.path.lexists(target):
-        raise FileExistsError(f"Уже существует: {target}")
+        raise FileExistsError((tr_text('Already exists: ') + f'{target}'))
     if not source.is_symlink() and source.is_dir() and folder.resolve().is_relative_to(source.resolve()):
-        raise ValueError("Нельзя поместить папку внутрь неё самой")
+        raise ValueError(tr_text('Cannot place a folder inside itself'))
     return target
 
 
-def exclusive_copy(source, target):
+def exclusive_copy(source, target, progress=None):
     target = Path(target)
     if not stat.S_ISREG(os.lstat(source).st_mode):
-        raise ValueError(f"Необычный тип файла: {source}")
+        raise ValueError((tr_text('Unsupported file type: ') + f'{source}'))
     with open(source,'rb') as src, open(target,'xb') as dst:
         try:
-            shutil.copyfileobj(src,dst,1024*1024)
+            while block := src.read(1024*1024):
+                dst.write(block)
+                if progress:
+                    progress(len(block))
             dst.flush()
         except OSError:
             if os.name=='posix' and os.path.samestat(os.fstat(dst.fileno()),target.lstat()):
@@ -53,7 +57,21 @@ def exclusive_copy(source, target):
 def transfer(sources, folder, move=False):
     pairs = [(s,destination(s,folder)) for s in sources]
     if len({t for _,t in pairs}) != len(pairs):
-        raise ValueError("Найдены одинаковые имена")
+        raise ValueError(tr_text('Duplicate names'))
+    worker=QThread.currentThread()
+    report=None
+    if not move and isinstance(worker,Job):
+        stats=[s.lstat() for s,_ in pairs]
+        total=sum(s.st_size for s in stats)
+        if total and all(stat.S_ISREG(s.st_mode) for s in stats):
+            copied=last=0
+            def report(count):
+                nonlocal copied,last
+                copied+=count
+                level=min(1000,1000*copied//total)
+                if level>last:
+                    last=level
+                    worker.progress.emit(level)
     for source,target in pairs:
         if move:
             from gi.repository import Gio
@@ -65,7 +83,7 @@ def transfer(sources, folder, move=False):
         elif source.is_dir():
             shutil.copytree(source,target,symlinks=True,copy_function=exclusive_copy)
         else:
-            exclusive_copy(source,target)
+            exclusive_copy(source,target,report)
 
 
 def local_trash():
@@ -134,18 +152,18 @@ def restore(entries):
         if uri.startswith('local-trash:'):
             source,meta,path=local_entry(uri.removeprefix('local-trash:'))
             if path!=original or os.path.lexists(original):
-                raise ValueError(f'Нельзя восстановить без замены: {original}')
+                raise ValueError((tr_text('Restoring would overwrite: ') + f'{original}'))
             Gio.File.new_for_path(str(source)).move(Gio.File.new_for_path(original),
                 Gio.FileCopyFlags.NOFOLLOW_SYMLINKS,None,None)
             meta.unlink()
             continue
         item=Gio.File.new_for_uri(uri)
         if not uri.startswith("trash:///") or not os.path.isabs(original):
-            raise ValueError("Не удалось определить исходную папку")
+            raise ValueError(tr_text('Original folder unknown'))
         info=item.query_info("trash::orig-path",Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,None)
         path=info.get_attribute_byte_string("trash::orig-path")
         if not path or os.fsdecode(path)!=original or os.path.lexists(original):
-            raise ValueError(f"Нельзя восстановить без замены: {original}")
+            raise ValueError((tr_text('Restoring would overwrite: ') + f'{original}'))
         item.move(Gio.File.new_for_path(original),Gio.FileCopyFlags.NOFOLLOW_SYMLINKS,None,None)
 
 
@@ -156,6 +174,7 @@ def discard(paths):
 
 
 class Job(QThread):
+    progress=pyqtSignal(int)
     done=pyqtSignal(object,str)
 
     def __init__(self,parent,task):

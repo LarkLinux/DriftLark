@@ -48,6 +48,11 @@ def run():
             shutil.rmtree(trash)
         view=Files()
         view.open(root)
+        view.new_tab(root)
+        view.close_tab(view.tabs.currentIndex())
+        view.restore_tab()
+        assert view.tabs.count()==2 and view.folder==root
+        view.close_tab(view.tabs.currentIndex())
         view.show()
         QApplication.processEvents()
         assert view.empty.isVisible()
@@ -185,6 +190,10 @@ def run():
         import center
         with patch.object(center,'run'), patch('appearance.spawn') as launch:
             settings.desktop=Mock()
+            settings.open_section('system')
+            settings.open_section('keyboard')
+            settings.go_back()
+            assert settings.sections['system'].isChecked()
             for key,button in settings.sections.items():
                 settings.open_section(key)
                 QApplication.processEvents()
@@ -195,7 +204,7 @@ def run():
                     assert page.horizontalScrollBar().maximum()==0,(key,page.widget().minimumSizeHint())
                     if key=='pointer':
                         from PyQt6.QtWidgets import QLabel
-                        assert any(w.isVisible() and 'тачпад' in w.text() and 'UnknownObject' in w.toolTip()
+                        assert any(w.isVisible() and style.tr_text('Mouse and touchpad settings are unavailable in this session.') in w.text() and 'UnknownObject' in w.toolTip()
                                    for w in page.findChildren(QLabel))
                     if key=='audio':
                         from PyQt6.QtWidgets import QComboBox,QSlider
@@ -205,7 +214,7 @@ def run():
                 settings.search.setText(text)
                 settings.open_first()
                 assert settings.sections[key].isChecked()
-            settings.search.setText('Звук')
+            settings.search.setText(style.tr_text('Sound'))
             settings.open_first()
             assert settings.sections['audio'].isChecked() and not settings.search.text()
             launch.assert_not_called()

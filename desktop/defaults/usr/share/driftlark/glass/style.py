@@ -1,4 +1,5 @@
 """Common native surfaces, controls and scalable artwork for Driftlark."""
+from larklocale import tr_text
 from pathlib import Path
 import functools, os, subprocess
 from PyQt6.QtCore import QPropertyAnimation, QEasingCurve, Qt, QSettings, QSize, QRectF, QPoint, QTimer, QUrl
@@ -7,6 +8,78 @@ from PyQt6.QtGui import (QPainter,QPainterPath,QColor,QPen,QLinearGradient,QPixm
 from PyQt6.QtWidgets import (QDialog,QDialogButtonBox,QApplication,QWidget,QLabel,QPushButton,QToolButton,
     QHBoxLayout,QVBoxLayout,QGridLayout,QLineEdit,QScrollArea,QFrame,QSizePolicy,
     QSlider,QMessageBox,QCheckBox,QButtonGroup,QStackedWidget,QSizeGrip,QMenu)
+
+from PyQt6.QtWidgets import QComboBox, QProxyStyle, QStyle
+
+
+def live_disks():
+    """None outside Live. Report whole writable disks, never overlay free space."""
+    medium = Path('/run/live/medium')
+    if not medium.is_mount():
+        return None
+    try:
+        dev = medium.stat().st_dev
+        source = Path(f'/sys/dev/block/{os.major(dev)}:{os.minor(dev)}').resolve()
+    except OSError:
+        return []
+    result = []
+    for disk in sorted(Path('/sys/block').glob('*')):
+        try:
+            node = disk.resolve()
+            if node == source or node in source.parents:
+                continue
+            if ('virtual' in node.parts or (disk/'ro').read_text().strip() != '0'
+                    or disk.name.startswith(('sr','fd'))):
+                continue
+            size = int((disk/'size').read_text()) * 512
+            if size:
+                result.append(f'/dev/{disk.name} · {size/2**30:.1f} GiB')
+        except (OSError, ValueError):
+            continue
+    return result
+
+
+class ListStyle(QProxyStyle):
+    def styleHint(self, hint, option=None, widget=None, returnData=None):
+        if hint == QStyle.StyleHint.SH_ComboBox_Popup:
+            return 0
+        return super().styleHint(hint, option, widget, returnData)
+
+
+class Dropdown(QComboBox):
+    """Keep the selected field visible, including inside a scrolled form."""
+    def __init__(self):
+        super().__init__()
+        self.list_style = ListStyle("Fusion")
+        self.setStyle(self.list_style)
+
+    def showPopup(self):
+        scroll = self.parentWidget()
+        while scroll and not isinstance(scroll, QScrollArea):
+            scroll = scroll.parentWidget()
+        if scroll:
+            scroll.ensureWidgetVisible(self, 0, min(185, scroll.viewport().height() // 3))
+        below = self.mapToGlobal(QPoint(0, self.height()+4))
+        area = self.screen().availableGeometry()
+        room = area.bottom()-below.y()-5
+        self.setMaxVisibleItems(max(1, min(10, (room-16)//38)))
+        super().showPopup()
+        popup = self.view().window()
+        if popup is self.window() or not popup.isVisible():
+            return
+        width = min(self.width(), area.width())
+        x = max(area.left(), min(below.x(), area.right()-width+1))
+        y = below.y()
+        if room < 54:
+            room = self.mapToGlobal(QPoint(0, -4)).y()-area.top()
+            y = area.top()+max(0, room-popup.height())
+        popup.setGeometry(x, y, width, max(1, min(popup.height(), room)))
+        self.view().scrollTo(self.view().currentIndex())
+        if QApplication.platformName()=="xcb":
+            motion.tween(popup,"dropdown",.55,1.,popup.setWindowOpacity,"menu")
+        else:
+            motion.reveal(self.view().viewport())
+
 
 ROOT=Path(__file__).resolve().parent
 WALL=ROOT/'wing.png'
@@ -49,8 +122,26 @@ def btn(text,fn,tip='',ico=None,size=20):
     w.setCursor(Qt.CursorShape.PointingHandCursor)
     return w
 
+class ScrollArea(QScrollArea):
+    def wheelEvent(self,event):
+        bar=self.verticalScrollBar()
+        delta=event.angleDelta().y()
+        # Precision devices already supply continuous pixel deltas.
+        if (not delta or event.modifiers() or not event.pixelDelta().isNull()
+                or not motion.duration("hover") or not bar.isVisible()):
+            return super().wheelEvent(event)
+        track=getattr(bar,"_tracks",{}).get("scroll")
+        start=bar.value()
+        base=track.endValue() if track and (track.endValue()-start)*delta<0 else start
+        target=max(bar.minimum(),min(bar.maximum(),base-round(delta/120*max(45,bar.singleStep()*3))))
+        if target==start and not track:
+            return super().wheelEvent(event)
+        motion.tween(bar,"scroll",start,target,bar.setValue,"hover")
+        event.accept()
+
+
 def scroll(child):
-    area=QScrollArea()
+    area=ScrollArea()
     area.setFrameShape(QFrame.Shape.NoFrame)
     area.setWidgetResizable(True)
     area.setWidget(child)
@@ -67,7 +158,10 @@ def clear(layout):
         elif item.layout():
             clear(item.layout())
 
+import motion
+
 def update_style():
+    motion.install()
     global light,accent,fg
     theme=pref.value('theme','dark')
     light=theme=='light' or (theme=='auto' and QApplication.styleHints().colorScheme()==Qt.ColorScheme.Light)
@@ -83,6 +177,23 @@ def update_style():
         QPushButton:checked,QToolButton:checked,QPushButton:pressed {background:FILL;border-color:ACC}
         QPushButton:focus,QToolButton:focus,QLineEdit:focus {border:1px solid ACC}
         QPushButton:disabled {color:rgba(TINT,120)}
+        QFrame#settingRow, QPushButton#settingsAction, QLabel#settingsInfo {
+            background:rgba(TINT,19);border:1px solid rgba(TINT,35);border-radius:12px}
+        QLabel#settingsInfo {padding:10px 13px}
+        QPushButton#settingsAction {text-align:left;padding:8px 13px}
+        QPushButton#settingsSection {text-align:left;padding:4px 8px;border-left:3px solid transparent}
+        QPushButton#settingsSection:checked {background:rgba(TINT,34);border-color:transparent;border-left:3px solid ACC}
+        QPushButton#settingsAction:hover {background:rgba(TINT,43)}
+        QPushButton#settingsAction:focus,QPushButton#settingsSection:focus {border:1px solid ACC}
+        QComboBox {padding:7px 12px;background:rgba(TINT,24);border:1px solid rgba(TINT,70);border-radius:9px}
+        QComboBox:hover {border-color:ACC}
+        QComboBox::drop-down {border:0;width:30px}
+        QComboBox::down-arrow {image:url(ARROW);width:16px;height:16px}
+        QComboBox QAbstractItemView {background:MENU;color:FG;selection-background-color:FILL;
+            padding:5px;outline:none;border:1px solid rgba(TINT,95)}
+        QComboBox QAbstractItemView::item {min-height:34px;padding:2px 10px;border-radius:7px}
+        QComboBox QAbstractItemView::item:selected {background:FILL;color:FG}
+        QMenu::item:disabled {color:rgba(TINT,120)}
         QFrame#notice {background:rgba(TINT,23);border:1px solid rgba(TINT,44);border-radius:16px}
         QPushButton[chip="true"] {border-radius:17px;font-weight:600}
         QPushButton[chip="true"]:checked {background:FILL;border-color:ACC}
@@ -90,6 +201,8 @@ def update_style():
         QScrollBar:vertical {width:7px}
         QScrollBar::handle:vertical {background:rgba(TINT,80);border-radius:3px;min-height:20px}
         QScrollBar::add-line,QScrollBar::sub-line{height:0;width:0}
+        QProgressBar {background:rgba(TINT,50);border:0;border-radius:2px}
+        QProgressBar::chunk {background:ACC;border-radius:2px}
         QSlider::groove:horizontal {background:rgba(TINT,70);height:7px;border-radius:3px}
         QSlider::sub-page:horizontal {background:ACC;border-radius:3px}
         QSlider::handle:horizontal {background:white;width:16px;border-radius:8px;margin:-5px 0}
@@ -109,13 +222,15 @@ def update_style():
         QMenu::item{padding:7px 18px;border-radius:7px}
         QMenu::item:selected{background:FILL}
         QToolTip{background:MENU;color:FG}
-    '''.replace('FG',fg).replace('TINT',tint).replace('ACC',accent).replace('FILL',fill.name(QColor.NameFormat.HexArgb)).replace('MENU','#e2efff' if light else '#0f213e'))
+    '''.replace('FG',fg).replace('BASE','#edf5ff' if light else '#132443').replace('TINT',tint).replace('ACC',accent).replace('FILL',fill.name(QColor.NameFormat.HexArgb)).replace('ARROW',(ROOT/('down-dark.svg' if light else 'down.svg')).as_posix()).replace('MENU','#e2efff' if light else '#0f213e'))
     backdrop.cache_clear()
     from art import symbol
     for button in QApplication.allWidgets():
         if isinstance(button,QPushButton) and (name:=button.property('symbol')):
             button.setIcon(symbol(name,light))
     for window in QApplication.topLevelWidgets():
+        if isinstance(window,Surface):
+            window.update_tint()
         window.update()
 
 @functools.lru_cache(1)
@@ -123,7 +238,10 @@ def backdrop(w,h,blur):
     # Store only a small texture for the blurred background, even on a 4K display.
     if blur:
         w,h=max(1,w//32),max(1,h//32)
-    im=QPixmap(str(WALL)).scaled(w,h,Qt.AspectRatioMode.KeepAspectRatioByExpanding,mode)
+    source=QPixmap(pref.value('wallpaper',str(WALL),type=str))
+    if source.isNull():
+        source=QPixmap(str(WALL))
+    im=source.scaled(w,h,Qt.AspectRatioMode.KeepAspectRatioByExpanding,mode)
     im=im.copy((im.width()-w)//2,(im.height()-h)//2,w,h)
     return im
 
@@ -137,6 +255,10 @@ class DockButton(QPushButton):
         self.setIcon(image)
         self.setFixedSize(side,side)
         self.setStyleSheet('padding:0;border-radius:13px')
+        self.marker=0.
+        self.progress=None
+        self.pressed.connect(lambda:self.bounce(True))
+        self.released.connect(lambda:self.bounce(False))
         self.state=(False,False,False,False)
         self.phase=0
         self.pulse=QTimer(self)
@@ -148,15 +270,52 @@ class DockButton(QPushButton):
         self.zoom.setDuration(140)
         self.zoom.setEasingCurve(QEasingCurve.Type.OutCubic)
     def indicate(self,running,active,playing,bottom):
-        animate=playing and not pref.value('reduced',False,type=bool)
+        animate=bool(playing and not pref.value('reduced',False,type=bool) and motion.duration('hover'))
         if animate!=self.pulse.isActive():
             self.pulse.start() if animate else self.pulse.stop()
         state=(running,active,playing,bottom)
         if self.state!=state:
+            if running!=self.state[0]:
+                motion.tween(self,'marker',self.marker,float(running),self.set_marker,'toggle')
+                self.lifecycle(running)
             self.state=state
-            self.setAccessibleDescription('Воспроизведение' if playing else
-                'Активно' if active else 'Запущено' if running else '')
+            self.setAccessibleDescription(tr_text('Playing') if playing else
+                tr_text('Active') if active else tr_text('Running') if running else '')
             self.update()
+
+    def set_progress(self,value):
+        def draw(level):
+            self.progress=level
+            self.update()
+        if value is None:
+            motion.tween(self,"progress",0.,0.,draw,"toggle",lambda:draw(None))
+        else:
+            motion.tween(self,"progress",self.progress or 0.,value,draw,"toggle")
+
+    def set_marker(self,value):
+        self.marker=value
+        self.update()
+
+    def lifecycle(self, running):
+        self.zoom.stop()
+        target=QSize(self.rest)
+        if pref.value("magnify",True,type=bool) and self.underMouse():
+            target+=QSize(5,5)
+        self.zoom.setDuration(motion.duration("launch" if running else "panel"))
+        self.zoom.setEasingCurve(QEasingCurve.Type.InOutSine)
+        peak=min(self.width(),self.rest.width()+7) if running else self.rest.width()-5
+        self.zoom.setKeyValues([(0.,self.iconSize()),(.46,QSize(peak,peak)),(1.,target)])
+        self.zoom.start()
+
+    def bounce(self,pressed):
+        self.zoom.stop()
+        self.zoom.setDuration(motion.duration('press' if pressed else 'launch'))
+        self.zoom.setEasingCurve(QEasingCurve.Type.OutCubic if pressed else QEasingCurve.Type.OutBack)
+        self.zoom.setKeyValues([])
+        self.zoom.setStartValue(self.iconSize())
+        grow=pref.value('magnify',True,type=bool) and self.underMouse()
+        self.zoom.setEndValue(self.rest+QSize(-4,-4) if pressed else self.rest+QSize(5,5) if grow else self.rest)
+        self.zoom.start()
 
     def advance(self):
         self.phase=(self.phase+1)%6
@@ -172,17 +331,28 @@ class DockButton(QPushButton):
             p.drawRoundedRect(QRectF(self.rect()).adjusted(1,1,-1,-1),13,13)
             p.end()
         super().paintEvent(event)
-        if not running and not playing:
+        if self.progress is not None:
+            p=QPainter(self)
+            p.setRenderHint(QPainter.RenderHint.Antialiasing)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#162842"))
+            p.drawRoundedRect(QRectF(4,self.height()-10,self.width()-8,5),2,2)
+            p.setBrush(QColor(accent))
+            p.drawRoundedRect(QRectF(5,self.height()-9,(self.width()-10)*self.progress,3),1.5,1.5)
+            p.end()
+        if not self.marker and not playing:
             return
         p=QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
         w,h=self.width(),self.height()
-        if running:
+        if self.marker:
+            p.setOpacity(self.marker)
             p.setBrush(QColor('#0b507f' if light else '#f2fbff'))
             x,y=(w/2,h-3) if bottom else (3,h/2)
             p.drawEllipse(QRectF(x-2,y-2,4,4))
         if playing:
+            p.setOpacity(1.)
             p.setBrush(QColor('#0b2340'))
             p.drawRoundedRect(QRectF(w-22,h-21,21,17),6,6)
             p.setBrush(QColor('#63ebff'))
@@ -193,9 +363,12 @@ class DockButton(QPushButton):
 
     def animate(self,inside):
         self.zoom.stop()
-        if pref.value('reduced',False,type=bool):
+        self.zoom.setDuration(motion.duration('hover'))
+        self.zoom.setEasingCurve(QEasingCurve.Type.OutCubic)
+        if not motion.duration('hover') or not pref.value('magnify',True,type=bool):
             self.setIconSize(self.rest)
             return
+        self.zoom.setKeyValues([])
         self.zoom.setStartValue(self.iconSize())
         self.zoom.setEndValue(self.rest+QSize(5,5) if inside else self.rest)
         self.zoom.start()
@@ -210,13 +383,38 @@ class Surface(QWidget):
     def __init__(self,title,radius=23,panel=False):
         flags=flag.FramelessWindowHint|flag.NoDropShadowWindowHint
         if panel:
-            flags|=flag.Tool|flag.WindowStaysOnTopHint
+            flags|=flag.Tool
         super().__init__(None,flags)
         self.setWindowTitle(title)
         self.radius=radius
         self.panel=panel
+        self.glass_color=None
+        self.wall_mix=1.
+        self.old_wall=None
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         # Keep the antialiased alpha fringe. A binary QRegion clips it to a staircase.
+    def update_tint(self):
+        def apply(value):
+            self.glass_color=value
+            self.update()
+        target=self.tint()
+        motion.tween(self,"tint",self.glass_color or target,target,apply,"panel")
+
+    def tint(self):
+        t=max(0,min(100,pref.value("opacity",65,type=int)))
+        color=QColor("#e9f4ff" if light else "#09132b")
+        color.setAlpha(255-int(t*(.85 if light else 1.02)))
+        return color
+
+    def wallpaper_transition(self,previous):
+        self.old_wall=previous
+        def blend(value):
+            self.wall_mix=value
+            self.update()
+        def finish():
+            self.old_wall=None
+        motion.tween(self,"wallpaper",0.,1.,blend,"wallpaper",finish)
+
     def moveEvent(self,event):
         self.update()
     def paintEvent(self,event):
@@ -231,16 +429,17 @@ class Surface(QWidget):
         path.addRoundedRect(r,self.radius-inset,self.radius-inset)
         p.setClipPath(path)
         screen=self.screen().geometry()
-        bg=backdrop(screen.width(),screen.height(),pref.value('blur',True,type=bool))
+        bg=backdrop(screen.width(),screen.height(),pref.value('blur',True,type=bool) and pref.value('profile')!='Performance')
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
-        if not screen.contains(self.geometry()):
-            p.drawPixmap(self.rect(),bg)
-        else:
-            p.drawPixmap(screen.translated(-self.geometry().topLeft()),bg)
-        t=max(0,min(100,pref.value('opacity',65,type=int)))
-        c=QColor('#e9f4ff' if light else '#09132b')
-        c.setAlpha(255-int(t*(.85 if light else 1.02)))
-        p.fillPath(path,c)
+        target=screen.translated(-self.geometry().topLeft()) if screen.contains(self.geometry()) else self.rect()
+        p.drawPixmap(target,bg)
+        if self.old_wall is not None:
+            p.setOpacity(1.-self.wall_mix)
+            p.drawPixmap(target,self.old_wall)
+            p.setOpacity(1.)
+        if self.glass_color is None:
+            self.glass_color=self.tint()
+        p.fillPath(path,self.glass_color)
         gloss=QLinearGradient(0,0,0,r.height())
         for a,b in [(0,54),(.045,27),(.35,7),(.82,2),(1,19)]:
             gloss.setColorAt(a,QColor(145,192,245,b))
@@ -296,7 +495,7 @@ class Sheet(QDialog):
         self.input.setVisible(not destructive)
         content.addWidget(self.input)
         buttons=QDialogButtonBox()
-        cancel=buttons.addButton('Отмена',QDialogButtonBox.ButtonRole.RejectRole)
+        cancel=buttons.addButton(tr_text('Cancel'),QDialogButtonBox.ButtonRole.RejectRole)
         self.submit=buttons.addButton(action,QDialogButtonBox.ButtonRole.AcceptRole)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
@@ -320,8 +519,8 @@ class Sheet(QDialog):
 
     @classmethod
     def file_name(cls,parent,old,create_file=False):
-        dlg=cls(parent,'Переименовать' if old else ('Новый файл' if create_file else 'Новая папка'),'Имя',
-                'Переименовать' if old else 'Создать')
+        dlg=cls(parent,tr_text('Rename') if old else (tr_text('New file') if create_file else tr_text('New folder')),tr_text('Name'),
+                tr_text('Rename') if old else tr_text('Create'))
         if old:
             dlg.input.setText(old.name)
             dlg.input.selectAll()
@@ -332,7 +531,7 @@ class Sheet(QDialog):
 
     @classmethod
     def confirm_trash(cls,parent,path):
-        dlg=cls(parent,'Переместить в корзину?',str(path),'В корзину',True)
+        dlg=cls(parent,tr_text('Move to Trash?'),str(path),tr_text('Move to Trash'),True)
         try:
             return dlg.exec()==QDialog.DialogCode.Accepted
         finally:
@@ -366,24 +565,6 @@ class WindowAction(QPushButton):
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.setPen(QPen(QColor(fg),1.5))
             p.drawEllipse(QRectF(-11,-11,22,22))
-        if hot:
-            ink=QColor('#30212a')
-            p.setPen(QPen(ink,1.6,Qt.PenStyle.SolidLine,Qt.PenCapStyle.RoundCap))
-            if self.glyph=='×':
-                p.drawLine(-3,-3,3,3)
-                p.drawLine(-3,3,3,-3)
-            elif self.glyph=='−':
-                p.drawLine(-4,0,4,0)
-            else:
-                if self.window().isMaximized() or self.window().geometry()==getattr(self.window(),'expandedRect',None):
-                    p.rotate(90)
-                for _ in range(2):
-                    arrow=QPainterPath()
-                    arrow.moveTo(-4,-4)
-                    arrow.lineTo(2,-4)
-                    arrow.lineTo(-4,2)
-                    p.fillPath(arrow,ink)
-                    p.rotate(180)
         p.end()
 
 class Window(Surface):
@@ -401,10 +582,12 @@ class Window(Surface):
         top.addWidget(logo)
         top.addWidget(label(title,18,True),1)
         controls=box(h=True,g=0)
-        for glyph,color,tip,act in [('×','#ff766e','Закрыть',self.close),
-                                    ('−','#ffc657','Свернуть',self.showMinimized),
-                                    ('+','#50dc92','Развернуть',self.maximize)]:
+        for glyph,color,tip,act in [('×','#ff766e',tr_text('Close'),self.close),
+                                    ('−','#ffc657',tr_text('Minimize'),self.showMinimized),
+                                    ('+','#50dc92',tr_text('Maximize'),self.maximize)]:
             button=WindowAction(glyph,color,tip,act)
+            button.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+            button.customContextMenuRequested.connect(lambda pos,b=button:self.window_menu(b.mapToGlobal(pos)))
             controls.addWidget(button)
         controls.addStretch()
         self.nav.addLayout(controls)
@@ -420,26 +603,35 @@ class Window(Surface):
         QShortcut(QKeySequence('Ctrl+W'),self,activated=self.close)
         self.fit()
     def fit(self):
-        s=QApplication.primaryScreen().availableGeometry()
-        bottom=pref.value('dockBottom',False,type=bool)
-        self.resize(min(s.width()-110,1090),min(710,s.height()-(156 if bottom else 96)))
-        self.move(s.x()+(s.width()-self.width()+(0 if bottom else 56))//2,s.y()+(s.height()-self.height()+(-18 if bottom else 38))//2)
+        screen=QApplication.primaryScreen()
+        s=screen.availableGeometry()
+        # Some Wayland clients only receive the full output geometry.
+        if s==screen.geometry() and os.getenv("XDG_CURRENT_DESKTOP","").startswith("KDE"):
+            dock=pref.value('dockSize',40,type=int)+24
+            if pref.value('dockBottom',True,type=bool):
+                s=s.adjusted(0,34,0,-dock)
+            else:
+                s=s.adjusted(dock,34,0,0)
+        self.resize(min(max(620,s.width()-40),1090),min(710,max(460,s.height()-28)))
+        self.move(s.x()+(s.width()-self.width())//2,s.y()+(s.height()-self.height())//2)
+    def window_menu(self,point):
+        menu=QMenu(self)
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.addAction(tr_text('Minimize'),self.showMinimized)
+        def full_screen():
+            import session
+            session.call("org.kde.kglobalaccel","/component/kwin","org.kde.kglobalaccel.Component","invokeShortcut","DriftLark Full Screen")
+        menu.addAction(tr_text("Full Screen")+"   Meta+F",full_screen)
+        menu.addAction(tr_text('Restore' if self.isMaximized() else 'Maximize'),self.maximize)
+        menu.addSeparator()
+        menu.addAction(tr_text('Close'),self.close)
+        menu.popup(point)
+
     def maximize(self):
         if self.isMaximized():
             self.showNormal()
-        elif getattr(self,'restoreRect',None) is not None and self.geometry()==self.expandedRect:
-            self.setGeometry(self.restoreRect)
-            self.restoreRect=None
         else:
-            self.restoreRect=self.geometry()
-            area=self.screen().availableGeometry()
-            bottom=pref.value('dockBottom',False,type=bool)
-            self.expandedRect=area.adjusted(12 if bottom else 88,66,-12,-90 if bottom else -12)
-            if self.expandedRect.width()<self.minimumWidth() or self.expandedRect.height()<self.minimumHeight():
-                self.restoreRect=None
-                self.showMaximized()
-            else:
-                self.setGeometry(self.expandedRect)
+            self.showMaximized()
     def resizeEvent(self,event):
         self.side.setFixedWidth(max(194,min(240,int(self.width()*.24))))
         compact=self.height()<550
